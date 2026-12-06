@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 0.18.0
 
 `dormeto gcp routers install --with upgrades` is new: a third optional feature, which lets a Google Cloud router update its own two Cloud Run services to a newer release of Dormeto's router image when the manager asks. It adds one custom role, `dormetoRouterUpgrade` (`run.services.get`, `run.services.update`), and two grants of it to the router's service account: on its controller (`dmtr-<region>-controller`) and on its waker (`dmtr-<region>-waker`), not on the project; no API is turned on. It is off by default: without the flag nothing changes, the router cannot change its own code, and `gcp routers install` upgrades it as before. The feature needs a router that has the `upgrade` action, router 0.45.0 (not released yet): an older router holds the grants and uses none.
