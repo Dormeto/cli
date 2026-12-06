@@ -258,3 +258,127 @@ func TestUpgradeOfOnlyGoogleCloudRoutersStartsNothing(t *testing.T) {
 		t.Errorf("exit %d, posted %v, stdout %q, stderr %q", r.exit, api.posted, r.stdout, r.stderr)
 	}
 }
+
+// A manager that says, for each Google Cloud router that answered, whether it upgrades it (`upgrade`): one it can, one
+// whose project has not allowed it, one up to date, and one that did not answer (no verdict).
+const verdictUpgradeRouters = `{"routers":[
+ {"name":"r1","cloud":"aws","region":"eu-west-1","account":"1","source":"manager","version":"0.44.0"},
+ {"name":"dmtr-can-europe-west1","cloud":"gcp","region":"europe-west1","account":"can","source":"cli","version":"0.44.0","upgrade":{"possible":true,"to":"0.45.0"}},
+ {"name":"dmtr-closed-europe-west1","cloud":"gcp","region":"europe-west1","account":"closed","source":"cli","version":"0.44.0","upgrade":{"possible":false,"reason":"upgrade-not-granted","text":"This router's project has not allowed upgrades from the manager: dormeto gcp routers install --project closed --region europe-west1 --version 0.45.0 --with upgrades"}},
+ {"name":"dmtr-same-europe-west1","cloud":"gcp","region":"europe-west1","account":"same","source":"cli","version":"0.45.0","upgrade":{"possible":false,"reason":"up-to-date"}},
+ {"name":"dmtr-silent-us-east1","cloud":"gcp","region":"us-east1","account":"silent","source":"cli","version":"0.44.0"}
+],"available":{"version":"0.45.0"}}`
+
+const notGrantedText = "This router's project has not allowed upgrades from the manager: dormeto gcp routers install --project closed --region europe-west1 --version 0.45.0 --with upgrades"
+
+func TestUpgradeAllUpgradesTheGoogleCloudRoutersTheManagerCanAndSkipsTheOthersWithItsSentence(t *testing.T) {
+	api := &fakeAPI{routers: verdictUpgradeRouters}
+	r := runFleet(t, api, "eu-west-1", "routers", "upgrade", "--all", "--yes", "--concurrency", "1")
+	t.Logf("\n%s", r.stdout)
+	if r.exit != 0 || len(api.posted) != 2 || api.posted[0] != `{"router":"r1","type":"upgrade-router"}` || api.posted[1] != `{"router":"dmtr-can-europe-west1","type":"upgrade-router"}` {
+		t.Fatalf("exit %d, posted %v, stderr %q", r.exit, api.posted, r.stderr)
+	}
+	flat := strings.Join(strings.Fields(r.stdout), " ")
+	for _, want := range []string{
+		"2 routers to upgrade to 0.45.0", "dmtr-can-europe-west1 0.44.0 → 0.45.0", "3 skipped",
+		"dmtr-closed-europe-west1 " + notGrantedText,
+		"dmtr-same-europe-west1 up to date",
+		"dmtr-silent-us-east1 a Google Cloud router: upgrade it with dormeto gcp routers install --project silent --region us-east1 --version 0.45.0",
+		"✓ dmtr-can-europe-west1 0.44.0 → 0.45.0 in ", "2 upgraded",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("stdout lacks %q", want)
+		}
+	}
+}
+
+func TestUpgradeDryRunWithVerdictsStartsNothing(t *testing.T) {
+	api := &fakeAPI{routers: verdictUpgradeRouters}
+	r := runFleet(t, api, "eu-west-1", "routers", "upgrade", "--all", "--dry-run", "--json")
+	var got struct {
+		Upgraded []any
+		Skipped  []struct{ Router, Reason string }
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &got); err != nil {
+		t.Fatalf("%v: %q", err, r.stdout)
+	}
+	if r.exit != 0 || len(api.posted) != 0 || len(got.Upgraded) != 0 || len(got.Skipped) != 3 || got.Skipped[0].Reason != notGrantedText {
+		t.Errorf("exit %d, posted %v, %+v", r.exit, api.posted, got)
+	}
+	if !strings.Contains(r.stderr, "dmtr-can-europe-west1  0.44.0 → 0.45.0") {
+		t.Errorf("stderr %q", r.stderr)
+	}
+}
+
+// A Google Cloud router named that the manager does not upgrade stops the command with the manager's sentence, before
+// the plan and before any start, the routers named beside it included, and under --dry-run too.
+func TestUpgradeOfANamedGoogleCloudRouterTheManagerRefusesStopsBeforeAnythingStarts(t *testing.T) {
+	for _, args := range [][]string{
+		{"routers", "upgrade", "dmtr-closed-europe-west1", "--yes"},
+		{"routers", "upgrade", "r1", "dmtr-closed-europe-west1", "dmtr-can-europe-west1", "--yes"},
+		{"routers", "upgrade", "dmtr-closed-europe-west1", "--dry-run"},
+		{"routers", "upgrade", "dmtr-closed-europe-west1", "--yes", "--json"},
+	} {
+		api := &fakeAPI{routers: verdictUpgradeRouters}
+		r := runFleet(t, api, "eu-west-1", args...)
+		if r.exit != 1 || len(api.posted) != 0 || r.stdout != "" || r.stderr != "dmtr-closed-europe-west1: "+notGrantedText+"\n" {
+			t.Errorf("%v: exit %d, posted %v, stdout %q, stderr %q", args, r.exit, api.posted, r.stdout, r.stderr)
+		}
+	}
+}
+
+// Named, a Google Cloud router up to date is skipped as an AWS one is, and one the manager can upgrade is upgraded.
+func TestUpgradeOfNamedGoogleCloudRoutersUpToDateOrPossible(t *testing.T) {
+	api := &fakeAPI{routers: verdictUpgradeRouters}
+	r := runFleet(t, api, "eu-west-1", "routers", "upgrade", "dmtr-same-europe-west1", "--yes")
+	if r.exit != 0 || len(api.posted) != 0 || !strings.Contains(r.stdout, "nothing to upgrade") || !strings.Contains(r.stdout, "up to date") {
+		t.Errorf("up to date: exit %d, posted %v, stdout %q, stderr %q", r.exit, api.posted, r.stdout, r.stderr)
+	}
+	api = &fakeAPI{routers: verdictUpgradeRouters}
+	r = runFleet(t, api, "eu-west-1", "routers", "upgrade", "dmtr-can-europe-west1", "--yes")
+	if r.exit != 0 || len(api.posted) != 1 || api.posted[0] != `{"router":"dmtr-can-europe-west1","type":"upgrade-router"}` || !strings.Contains(r.stdout, "1 upgraded") {
+		t.Errorf("possible: exit %d, posted %v, stdout %q, stderr %q", r.exit, api.posted, r.stdout, r.stderr)
+	}
+}
+
+// The manager's refusal of a start (409 conflict, its sentence) is the upgrade's failure: the verdict changed since
+// the routers were read.
+func TestUpgradeOfAGoogleCloudRouterRefusedAtTheStartFailsWithTheManagersSentence(t *testing.T) {
+	api := &fakeAPI{routers: verdictUpgradeRouters, startErr: map[string]string{"dmtr-can-europe-west1": notGrantedText}}
+	r := runFleet(t, api, "eu-west-1", "routers", "upgrade", "dmtr-can-europe-west1", "--yes")
+	if r.exit != 1 || !strings.Contains(r.stdout, "✗ dmtr-can-europe-west1: "+notGrantedText) {
+		t.Errorf("exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
+	}
+}
+
+// The AWS routers of --all are planned and started as they were before the verdicts, whatever the Google Cloud rows say.
+func TestUpgradeAllStartsTheSameAWSRoutersWithOrWithoutVerdicts(t *testing.T) {
+	const aws = `{"name":"r1","cloud":"aws","region":"eu-west-1","account":"1","source":"manager","version":"0.44.0"},
+ {"name":"r2","region":"eu-west-1","account":"1","source":"manager","version":"0.45.0"},
+ {"name":"tf","region":"eu-west-1","source":"terraform","version":"0.20.0"},
+ {"name":"r3","cloud":"aws","region":"eu-west-3","account":"2","source":"manager","version":"0.43.0"}`
+	started := func(rows string) (posted []string, lines []string) {
+		api := &fakeAPI{routers: `{"routers":[` + rows + `],"available":{"version":"0.45.0"}}`}
+		r := runFleet(t, api, "eu-west-1", "routers", "upgrade", "--all", "--yes", "--concurrency", "1")
+		if r.exit != 0 {
+			t.Fatalf("exit %d, stderr %q", r.exit, r.stderr)
+		}
+		for _, l := range strings.Split(r.stdout, "\n") {
+			if f := strings.Fields(l); len(f) > 0 && (f[0] == "r1" || f[0] == "r2" || f[0] == "r3" || f[0] == "tf") {
+				lines = append(lines, strings.Join(f, " "))
+			}
+		}
+		return api.posted, lines
+	}
+	alonePosted, aloneLines := started(aws)
+	want := []string{`{"router":"r1","type":"upgrade-router"}`, `{"router":"r3","type":"upgrade-router"}`}
+	if fmt.Sprint(alonePosted) != fmt.Sprint(want) {
+		t.Fatalf("posted %v", alonePosted)
+	}
+	mixedPosted, mixedLines := started(aws + `,
+ {"name":"dmtr-closed-europe-west1","cloud":"gcp","region":"europe-west1","account":"closed","source":"cli","version":"0.44.0","upgrade":{"possible":false,"reason":"own-image","text":"own"}},
+ {"name":"dmtr-silent-us-east1","cloud":"gcp","region":"us-east1","account":"silent","source":"cli","version":"0.44.0"}`)
+	if fmt.Sprint(mixedPosted) != fmt.Sprint(want) || fmt.Sprint(mixedLines) != fmt.Sprint(aloneLines) {
+		t.Errorf("posted %v, lines %v, alone %v", mixedPosted, mixedLines, aloneLines)
+	}
+}

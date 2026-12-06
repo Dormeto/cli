@@ -1,0 +1,7 @@
+{
+  "command": "gcp routers upgrade",
+  "line": "dormeto gcp routers upgrade dmtr-my-project-europe-west1 --yes",
+  "table": "1 router to upgrade to 0.40.0\n  dmtr-my-project-europe-west1  0.39.0 → 0.40.0\n… dmtr-my-project-europe-west1 upgrading (operation 3e8b1d57-6a2f-4c90-b4d1-9f0c7a2e5b13)\n✓ dmtr-my-project-europe-west1 0.39.0 → 0.40.0 in 0s (operation 3e8b1d57-6a2f-4c90-b4d1-9f0c7a2e5b13)\n1 upgraded\n",
+  "json": "{\n  \"available\": \"0.40.0\",\n  \"upgraded\": [\n    {\n      \"router\": \"dmtr-my-project-europe-west1\",\n      \"from\": \"0.39.0\",\n      \"to\": \"0.40.0\",\n      \"operation\": \"3e8b1d57-6a2f-4c90-b4d1-9f0c7a2e5b13\",\n      \"status\": \"succeeded\"\n    }\n  ],\n  \"skipped\": []\n}\n",
+  "stderr": "1 router to upgrade to 0.40.0\n  dmtr-my-project-europe-west1  0.39.0 → 0.40.0\n… dmtr-my-project-europe-west1 upgrading (operation 3e8b1d57-6a2f-4c90-b4d1-9f0c7a2e5b13)\n✓ dmtr-my-project-europe-west1 0.39.0 → 0.40.0 in 0s (operation 3e8b1d57-6a2f-4c90-b4d1-9f0c7a2e5b13)\n1 upgraded\n"
+}

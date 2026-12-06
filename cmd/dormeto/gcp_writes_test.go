@@ -242,7 +242,7 @@ func TestGcpYesHelpIsAWSs(t *testing.T) {
 	several := "do not ask for confirmation of several targets (needed without a terminal)"
 	never := "accepted and ignored: this command asks no confirmation"
 	want := map[string]string{
-		"dormeto gcp routers install": asks, "dormeto gcp routers uninstall": asks, "dormeto gcp connect": asks, "dormeto gcp disconnect": asks,
+		"dormeto gcp routers install": asks, "dormeto gcp routers uninstall": asks, "dormeto gcp routers upgrade": asks, "dormeto gcp connect": asks, "dormeto gcp disconnect": asks,
 		"dormeto gcp workloads offboard": asks, "dormeto gcp workloads onboard": asks, "dormeto gcp workloads access grant": asks,
 		"dormeto gcp workloads access revoke": asks, "dormeto gcp workloads settings": several,
 	}

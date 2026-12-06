@@ -8,6 +8,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -212,12 +213,13 @@ func endDryRun(c *cobra.Command, dry *fleet.DryRun) error {
 type routerFilters struct {
 	accounts, regions, tags []string
 	name                    string
+	managerRegion           string // the flag that says the manager's region where the filters are bound: region when empty
 }
 
 func (r *routerFilters) bind(cmd *cobra.Command) {
 	f := cmd.Flags()
 	f.StringSliceVar(&r.accounts, "account", nil, "only the routers of these AWS accounts or Google Cloud projects (repeatable or comma-separated)")
-	f.StringSliceVar(&r.regions, "router-region", nil, "only the routers in these regions (--region is the manager's)")
+	f.StringSliceVar(&r.regions, "router-region", nil, "only the routers in these regions (--"+cmp.Or(r.managerRegion, "region")+" is the manager's)")
 	f.StringVar(&r.name, "name", "", "only the routers whose name matches this glob (*, ?, […])")
 	f.StringArrayVar(&r.tags, "tag", nil, "only the routers that serve a workload with this Dormeto tag, key=value (repeatable: all must match)")
 }

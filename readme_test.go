@@ -701,7 +701,10 @@ func TestReadmeGoogleCloudSaysConnectDisconnectRoutersPauseAndTheCloudColumn(t *
 		"Lists each router's name, cloud (`aws` or `gcp`), account or project",
 		"`workloads list` and `show`, `routers show` and `discovery access` print the same `CLOUD` column",
 		"`--account <id>`: only the routers of these AWS accounts or Google Cloud projects",
-		"a Google Cloud router below the version available, which the line says to upgrade with `dormeto gcp routers install --project <p> --region <r> --version <available>`",
+		"a Google Cloud router the manager does not upgrade: the line is the manager's sentence, which ends with the command that upgrades it",
+		"a Google Cloud router the manager gives no verdict for (it did not answer, or the manager is older than the verdict), below the version available: the line says to upgrade it with `dormeto gcp routers install --project <p> --region <r> --version <available>`",
+		"`dormeto gcp routers upgrade` is the same command under `dormeto gcp`",
+		"A Google Cloud router named that the manager does not upgrade stops the command before the plan",
 		"A Google Cloud router (`cloud gcp`, `project <id>`) has no Lambda, queue, concurrency or wake statistics metrics row",
 		"inherit the organization level the manager pushes to it",
 	} {

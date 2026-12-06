@@ -4,9 +4,11 @@ package fleet
 // operation per router started in the manager and followed until it ends.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -24,8 +26,7 @@ type Skip struct {
 }
 
 // GcpInstallCommand is the CLI command that installs, and so upgrades, a Google Cloud router, at version when one is
-// given, as the manager and the dashboard say it: the manager's operations don't change a project's services (the manager
-// never changes Google Cloud).
+// given, as the manager and the dashboard say it: what a router the manager gives no verdict for is upgraded with.
 func GcpInstallCommand(r Router, version string) string {
 	command := fmt.Sprintf("dormeto gcp routers install --project %s --region %s", r.Account, r.Region)
 	if version != "" {
@@ -42,8 +43,10 @@ type Plan struct {
 }
 
 // PlanUpgrade decides for each router, in order: written in Terraform, an operation running, its version unknown,
-// up to date, newer than the version available (a pre-release is below its release), else upgraded; a Google Cloud router
-// below the version available is skipped with the install that upgrades it.
+// up to date, newer than the version available (a pre-release is below its release), else upgraded. A Google Cloud router
+// is not decided here: the plan reads the manager's verdict (its row's `upgrade`), upgraded when possible, else skipped as
+// up to date or with the manager's sentence; one without a verdict (the router did not answer, or a manager before the
+// verdict) is skipped, below the version available, with the install that upgrades it.
 func PlanUpgrade(rs []Router, available string) Plan {
 	p := Plan{Available: available}
 	skip := func(r Router, reason string) { p.Skipped = append(p.Skipped, Skip{r.Name, reason}) }
@@ -53,6 +56,10 @@ func PlanUpgrade(rs []Router, available string) Plan {
 			skip(r, "written in Terraform (upgraded with its Terraform)")
 		case r.Operation != nil:
 			skip(r, fmt.Sprintf("an operation running on it (%s %s)", r.Operation.Type, r.Operation.ID))
+		case r.verdict() != nil && r.Upgrade.Possible:
+			p.Upgrade = append(p.Upgrade, Step{r.Name, r.Version, cmp.Or(r.Upgrade.To, available)})
+		case r.verdict() != nil:
+			skip(r, r.Upgrade.why())
 		case r.Version == "" && r.Error != "":
 			skip(r, fmt.Sprintf("its version is unknown (%s)", r.Error))
 		case r.Version == "":
@@ -68,6 +75,41 @@ func PlanUpgrade(rs []Router, available string) Plan {
 		}
 	}
 	return p
+}
+
+// verdict is the manager's verdict on upgrading the router, read for a Google Cloud router only; nil when it has none.
+func (r Router) verdict() *RouterUpgrade {
+	if r.Cloud != "gcp" {
+		return nil
+	}
+	return r.Upgrade
+}
+
+// why is the reason a router that cannot be upgraded through the manager is skipped: up to date, else the manager's
+// sentence.
+func (u RouterUpgrade) why() string {
+	switch {
+	case u.Reason == "up-to-date":
+		return "up to date"
+	case u.Text != "":
+		return u.Text
+	}
+	return fmt.Sprintf("the manager does not upgrade it (%s)", u.Reason)
+}
+
+// Refusals are, among the routers named, the Google Cloud ones the manager says it does not upgrade, each with the
+// manager's sentence: an upgrade that names one stops before anything starts. A router up to date or busy with an
+// operation is not one (the plan skips it, as it does an AWS router), nor is one without a verdict.
+func Refusals(rs []Router, names []string) []Skip {
+	var out []Skip
+	for _, r := range rs {
+		u := r.verdict()
+		if u == nil || u.Possible || u.Reason == "up-to-date" || r.Operation != nil || !slices.Contains(names, r.Name) {
+			continue
+		}
+		out = append(out, Skip{r.Name, u.why()})
+	}
+	return out
 }
 
 // Text is the plan as printed: the routers to upgrade with from → to, then the skipped ones with their reasons.

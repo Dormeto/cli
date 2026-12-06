@@ -130,6 +130,7 @@ var samples = []sample{
 	{line: "dormeto gcp disconnect --project my-project --yes", stderr: true, google: connected},
 	{line: "dormeto gcp routers install --project my-project --region europe-west1 --yes", stderr: true},
 	{line: "dormeto gcp routers show --project my-project --region europe-west1", google: routerReporting},
+	{line: "dormeto gcp routers upgrade dmtr-my-project-europe-west1 --yes", stderr: true},
 	{line: "dormeto gcp routers settings --project my-project --region europe-west1 --idle-minutes 30", stderr: true},
 	{line: "dormeto gcp routers pause --project my-project --region europe-west1 --reason \"database migration\" --for 2h", stderr: true},
 	{line: "dormeto gcp routers resume --project my-project --region europe-west1", stderr: true, google: routerPaused},

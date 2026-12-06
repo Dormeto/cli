@@ -41,7 +41,7 @@ var theGcpRuns = gcpRuns{whoami: gcponboard.RunWhoami, check: gcponboard.RunChec
 	routerPage: gcpPageRuns{gcponboard.RouterPageShow, gcponboard.RouterPageSet, gcponboard.RouterPageClear},
 	connect:    gcponboard.Connect, disconnect: gcponboard.Disconnect}
 
-// newGcp is the gcp commands; connect and disconnect reach the manager with the fleet commands' dependencies.
+// newGcp is the gcp commands; connect, disconnect and routers upgrade reach the manager with the fleet commands' dependencies.
 func newGcp(runs gcpRuns, fleet fleetDeps, version string) *cobra.Command {
 	cmd := &cobra.Command{Use: "gcp", Short: "Dormeto in Google Cloud: the routers and the workloads' onboarding", Args: noArgs, SilenceErrors: true,
 		Long: "Dormeto in Google Cloud: the caller (whoami, check), the routers (install, uninstall, show, settings, pause, waiting page), the workloads'\n" +
@@ -49,7 +49,7 @@ func newGcp(runs gcpRuns, fleet fleetDeps, version string) *cobra.Command {
 			"savings, users...) serve AWS and Google Cloud and live under `dormeto aws`.\n\n" + regionRule}
 	refuseUnknownSubcommands(cmd)
 	defer refuseUnknownWords(cmd)
-	cmd.AddCommand(newGcpCheck(runs.check, version), newGcpWhoami(runs.whoami, version), newGcpWorkloads(runs.workloads, version), newGcpSchedule(runs.workloads, version), newGcpRouters(runs, version),
+	cmd.AddCommand(newGcpCheck(runs.check, version), newGcpWhoami(runs.whoami, version), newGcpWorkloads(runs.workloads, version), newGcpSchedule(runs.workloads, version), newGcpRouters(runs, fleet, version),
 		newGcpConnect(runs.connect, fleet, version), newGcpDisconnect(runs.disconnect, fleet, version))
 	return cmd
 }
@@ -200,7 +200,8 @@ func newGcpInstall(run gcpRun, version string) *cobra.Command {
 			"on. Off by default: without it the router cannot change its own code, and this command upgrades it. It needs\n"+
 			"Dormeto's image (not --image, which stops the run) and a router that has the upgrade action; the record has it\n"+
 			"once both services hold the grant. With --access-only nothing of it is installed. `dormeto gcp routers show`\n"+
-			"says whether upgrades from the manager are allowed, and why not.\n\n"+
+			"says whether upgrades from the manager are allowed, and why not. `dormeto gcp routers upgrade` is that other way to\n"+
+			"upgrade a router, through the manager, when the router allows it; this command also changes the access.\n\n"+
 			"With --ip-list name=<n>,url=<u>[,refresh_hours=<hours>] (repeatable) the router ignores the addresses of those\n"+
 			"lists: it downloads each over http(s), every 24 hours unless refresh_hours (AWS's name; refresh in 0.11.0) says\n"+
 			"otherwise, and an address on one never wakes a workload by a visit (only the action ignore exists on Google Cloud;\n"+

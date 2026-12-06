@@ -16,8 +16,19 @@ type Router struct {
 	WorkloadStates map[string]int `json:"workloadStates,omitempty"`
 	Error          string         `json:"error,omitempty"` // the router did not answer
 	Operation      *OpRef         `json:"operation,omitempty"`
+	Upgrade        *RouterUpgrade `json:"upgrade,omitempty"` // a Google Cloud router's; absent when the router did not answer, or from a manager before it
 
 	raw json.RawMessage
+}
+
+// RouterUpgrade is the manager's verdict on upgrading a Google Cloud router itself: possible, to a version; or not, with
+// the reason (no-release, up-to-date, too-old, own-image, upgrade-not-granted, access-change) and, but for up-to-date,
+// the sentence that ends with the CLI command that upgrades it.
+type RouterUpgrade struct {
+	Possible bool   `json:"possible"`
+	To       string `json:"to,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+	Text     string `json:"text,omitempty"`
 }
 
 // Health is a router's health as the manager reports it ("" when unknown).

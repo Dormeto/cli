@@ -5,6 +5,7 @@ package fleet
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -488,5 +489,108 @@ func TestUpgradeRealClientCredentialsFailureReadsNotStarted(t *testing.T) {
 	res := Upgrade(t.Context(), NewOperations(c), planOf("a"), options(&clock{}, 1, new([]Event)))
 	if o := res.Upgraded[0]; o.Status != "failed" || o.Error != "not started: AWS credentials: expired" {
 		t.Errorf("%+v", o)
+	}
+}
+
+// A Google Cloud router with the manager's verdict is planned from it alone: upgraded when possible (to the verdict's
+// version, whatever the versions compare to), skipped as up to date, or skipped with the manager's sentence. A router
+// busy with an operation is skipped as an AWS one is; one without a verdict keeps the install command.
+func TestPlanUpgradeReadsAGoogleCloudRoutersVerdict(t *testing.T) {
+	gcp := func(name, version string, u *RouterUpgrade) Router {
+		return Router{Name: name, Cloud: "gcp", Account: "my-project", Region: "europe-west1", Source: "cli", Version: version, Upgrade: u}
+	}
+	notGranted := "This router's project has not allowed upgrades from the manager: dormeto gcp routers install --project my-project --region europe-west1 --version 0.45.0 --with upgrades"
+	busy := gcp("busy", "0.44.0", &RouterUpgrade{Possible: true, To: "0.45.0"})
+	busy.Operation = &OpRef{ID: "op-9", Type: "upgrade-router"}
+	p := PlanUpgrade([]Router{
+		gcp("can", "0.44.0", &RouterUpgrade{Possible: true, To: "0.45.0"}),
+		gcp("said", "0.45.0", &RouterUpgrade{Possible: true, To: "0.45.1"}), // the manager's word, not the CLI's comparison
+		gcp("same", "0.45.0", &RouterUpgrade{Reason: "up-to-date"}),
+		gcp("closed", "0.44.0", &RouterUpgrade{Reason: "upgrade-not-granted", Text: notGranted}),
+		gcp("mute", "0.44.0", &RouterUpgrade{Reason: "some-new-reason"}),
+		busy,
+		gcp("silent", "0.44.0", nil),
+	}, "0.45.0")
+	var up []string
+	for _, s := range p.Upgrade {
+		up = append(up, fmt.Sprintf("%s %s>%s", s.Router, s.From, s.To))
+	}
+	if got := strings.Join(up, ","); got != "can 0.44.0>0.45.0,said 0.45.0>0.45.1" {
+		t.Errorf("upgraded %s", got)
+	}
+	want := map[string]string{
+		"same":   "up to date",
+		"closed": notGranted,
+		"mute":   "the manager does not upgrade it (some-new-reason)",
+		"busy":   "an operation running on it (upgrade-router op-9)",
+		"silent": "a Google Cloud router: upgrade it with dormeto gcp routers install --project my-project --region europe-west1 --version 0.45.0",
+	}
+	if len(p.Skipped) != len(want) {
+		t.Fatalf("skipped %+v", p.Skipped)
+	}
+	for _, s := range p.Skipped {
+		if want[s.Router] != s.Reason {
+			t.Errorf("%s: %q, want %q", s.Router, s.Reason, want[s.Router])
+		}
+	}
+}
+
+// An `upgrade` on a router that is not Google Cloud's is not read: an AWS router's plan is the versions' alone.
+func TestPlanUpgradeOfAnAWSRouterIgnoresAVerdict(t *testing.T) {
+	no := &RouterUpgrade{Reason: "upgrade-not-granted", Text: "no"}
+	yes := &RouterUpgrade{Possible: true, To: "9.9.9"}
+	rows := []Router{
+		{Name: "old", Cloud: "aws", Version: "0.29.0", Upgrade: no}, {Name: "bare", Version: "0.29.0", Upgrade: no},
+		{Name: "same", Cloud: "aws", Version: "0.30.0", Upgrade: yes}, {Name: "tf", Source: "terraform", Version: "0.28.0", Upgrade: yes},
+	}
+	with := PlanUpgrade(rows, "0.30.0")
+	without := PlanUpgrade([]Router{
+		{Name: "old", Cloud: "aws", Version: "0.29.0"}, {Name: "bare", Version: "0.29.0"},
+		{Name: "same", Cloud: "aws", Version: "0.30.0"}, {Name: "tf", Source: "terraform", Version: "0.28.0"},
+	}, "0.30.0")
+	if with.Text() != without.Text() || len(with.Upgrade) != 2 || with.Upgrade[0].To != "0.30.0" || len(Refusals(rows, []string{"old", "bare", "same", "tf"})) != 0 {
+		t.Errorf("with a verdict:\n%s\nwithout:\n%s", with.Text(), without.Text())
+	}
+}
+
+// Refusals are the named Google Cloud routers the manager says it does not upgrade, with its sentence: not one up to
+// date, busy, without a verdict or not named, and never an AWS router.
+func TestRefusalsAreTheNamedGoogleCloudRoutersTheManagerDoesNotUpgrade(t *testing.T) {
+	gcp := func(name string, u *RouterUpgrade) Router {
+		return Router{Name: name, Cloud: "gcp", Account: "my-project", Region: "europe-west1", Source: "cli", Version: "0.44.0", Upgrade: u}
+	}
+	busy := gcp("busy", &RouterUpgrade{Reason: "own-image", Text: "own"})
+	busy.Operation = &OpRef{ID: "op-9", Type: "upgrade-router"}
+	rs := []Router{
+		gcp("closed", &RouterUpgrade{Reason: "upgrade-not-granted", Text: "not granted: run the install"}),
+		gcp("unnamed", &RouterUpgrade{Reason: "own-image", Text: "own"}),
+		gcp("same", &RouterUpgrade{Reason: "up-to-date"}),
+		gcp("can", &RouterUpgrade{Possible: true, To: "0.45.0"}),
+		gcp("silent", nil),
+		busy,
+		{Name: "aws", Cloud: "aws", Version: "0.44.0", Upgrade: &RouterUpgrade{Reason: "own-image", Text: "own"}},
+	}
+	got := Refusals(rs, []string{"closed", "same", "can", "silent", "busy", "aws"})
+	if len(got) != 1 || got[0] != (Skip{"closed", "not granted: run the install"}) {
+		t.Errorf("refusals %+v", got)
+	}
+}
+
+// The manager's verdict is read from a router's row, and the row is passed through as it was sent.
+func TestRouterDecodesTheUpgradeVerdict(t *testing.T) {
+	row := `{"name":"dmtr-p-europe-west1","cloud":"gcp","upgrade":{"possible":false,"reason":"own-image","text":"own","last":{"state":"done"}}}`
+	var r Router
+	if err := json.Unmarshal([]byte(row), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Upgrade == nil || r.Upgrade.Possible || r.Upgrade.Reason != "own-image" || r.Upgrade.Text != "own" {
+		t.Errorf("%+v", r.Upgrade)
+	}
+	if b, _ := json.Marshal(r); string(b) != row {
+		t.Errorf("passed through as %s", b)
+	}
+	var bare Router
+	if err := json.Unmarshal([]byte(`{"name":"r1"}`), &bare); err != nil || bare.Upgrade != nil {
+		t.Errorf("%v %+v", err, bare.Upgrade)
 	}
 }
