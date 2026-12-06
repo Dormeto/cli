@@ -1,7 +1,7 @@
 {
-  "manager": "0.26.0",
-  "router": "0.43.0",
-  "commit": "39b0faa3dd8218ec79e8d0a84af8fd3e50abaabe",
+  "manager": "0.27.0",
+  "router": "0.44.0",
+  "commit": "41f3c809a8b248885da4e01546270a3f93abba2c",
   "cases": [
     {
       "name": "defaultSignals: instance",
