@@ -96,6 +96,7 @@ type run struct {
 	keepsRouter      bool     // the router keeps the recorded image of an earlier --image
 	recordedFeatures []string // the record's features at the start of the run
 	joining          []string // the features whose APIs the apis step turns on: in the record once it has
+	awaiting         []string // the features granted on the two services, asked for and not recorded: in the record once the cloudRun step has bound their grants
 	features         []string // the optional features of this run: --with's and the record's, sorted
 	lists            []IPList // the router's IP lists of this run: --ip-list's, none with --no-ip-lists, else the record's
 	customPages      bool     // the router's custom pages switch of this run: --custom-pages's, else the record's
@@ -374,6 +375,9 @@ func (x *run) plan() error {
 		return err
 	}
 	if err := x.useRouter(); err != nil {
+		return err
+	}
+	if err := x.useServiceFeatures(); err != nil {
 		return err
 	}
 	if err := x.useIPLists(); err != nil {

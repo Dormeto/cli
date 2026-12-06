@@ -262,6 +262,10 @@ func TestReadmeGoogleCloudCoversTheFeaturesTheirFlagsAndTheirLimits(t *testing.T
 		"--with upgrades", "`dormetoRouterUpgrade` (`" + strings.Join(access.Load().Features["upgrades"].Roles["dormetoRouterUpgrade"].Permissions, "`, `") + "`)",
 		"on its own two services, `dmtr-<region>-controller` and `dmtr-<region>-waker`, and not on the project",
 		"Off by default", "`upgrades: allowed from the manager`", "`upgrades: not allowed from the manager",
+		"an older router of Dormeto's image is upgraded to the CLI's version in the same run, as by any install",
+		"`upgrades: not from the manager, this router runs your own image`", "is too old for them", "could not be read", "`\"upgrades\": true` or `false`",
+		"With `--access-only` nothing of the feature is installed", "the record has the feature only once both services hold the grant",
+		"An image of your own (`--image`) cannot have it", "exits 2",
 		"`autoscaling`", "`containerfilesystem`", "`dns`", "`file`", "`gkebackup`", "`networkconnectivity`",
 		// IP lists
 		"--ip-list name=<n>,url=<u>[,refresh_hours=<hours>]", "--no-ip-lists", "`DMT_IP_LISTS`", "512 MiB",

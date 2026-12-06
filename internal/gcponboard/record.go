@@ -97,7 +97,8 @@ type Resource struct {
 	Name string `json:"name"`
 }
 
-// RecordGrant is one of the router's grants; On is project, queue, serviceAccount (the router's own ones) or controller.
+// RecordGrant is one of the router's grants; On is project, queue, serviceAccount (the router's own ones), controller or
+// waker (its two Cloud Run services): access.GrantTargets.
 type RecordGrant struct {
 	Role      string     `json:"role"`
 	Member    string     `json:"member"`
@@ -339,7 +340,7 @@ func (x *run) sinceRecord() {
 	added, _ := Diff(explained, x.start)
 	for _, g := range added {
 		switch {
-		case x.ours(g), x.oursDeleted(g), x.otherRouter(g.Member):
+		case x.ours(g, "project"), x.oursDeleted(g), x.otherRouter(g.Member):
 		case managerConnection(g):
 			x.sinceLast = append(x.sinceLast, "+ "+x.describe(g, "project")+" (the manager's connection: dormeto gcp connect)")
 		case x.serviceAgent(g.Member):
@@ -356,7 +357,7 @@ func (x *run) sinceRecord() {
 // oursDeleted tells that a grant is one of the router's, its service account deleted by hand: the member is then
 // deleted:serviceAccount:<email>?uid=<n>.
 func (x *run) oursDeleted(g Grant) bool {
-	return sameMember(g.Member, x.n.member) && x.ours(Grant{Role: g.Role, Member: x.n.member, Condition: g.Condition})
+	return sameMember(g.Member, x.n.member) && x.ours(Grant{Role: g.Role, Member: x.n.member, Condition: g.Condition}, "project")
 }
 
 // printSinceLast says what sinceRecord found.

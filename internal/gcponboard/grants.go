@@ -70,10 +70,11 @@ func (x *run) grantsOn(on string) []accessGrant {
 // (grantsOn): one on the controller without any, none on the waker.
 func (x *run) grantOn(on string) accessGrant { return x.grantsOn(on)[0] }
 
-// ours tells whether a grant is one of the router's.
-func (x *run) ours(g Grant) bool {
+// ours tells whether a grant on a target (project, queue, serviceAccount, controller, waker) is one of the router's there:
+// a role the router holds on its two services is not the router's on the project.
+func (x *run) ours(g Grant, on string) bool {
 	for _, a := range x.accessGrants() {
-		if grantKey(a.Grant) == grantKey(g) {
+		if a.On == on && grantKey(a.Grant) == grantKey(g) {
 			return true
 		}
 	}
@@ -219,7 +220,7 @@ func (x *run) differences(before, after *Policy, on, step string) {
 		x.iam = append(x.iam, fmt.Sprintf("IAM %s %s (%s)", sign, x.describe(g, on), who))
 	}
 	for _, g := range added {
-		if x.ours(g) {
+		if x.ours(g, on) {
 			line("+", g, "Dormeto")
 			continue
 		}

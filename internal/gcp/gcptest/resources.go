@@ -298,6 +298,26 @@ func (s *Server) lagging(w http.ResponseWriter, policy map[string]any) bool {
 	return false
 }
 
+// unknownRole refuses a policy that binds a custom role of the project that does not exist or is deleted, as Google does
+// (400, "Role … is not supported for this resource."). A role of another project or of an organization is not checked.
+func (s *Server) unknownRole(w http.ResponseWriter, policy map[string]any) bool {
+	var p struct {
+		Bindings []struct {
+			Role string `json:"role"`
+		} `json:"bindings"`
+	}
+	b, _ := json.Marshal(policy)
+	json.Unmarshal(b, &p)
+	for _, binding := range p.Bindings {
+		id, ok := strings.CutPrefix(binding.Role, "projects/"+s.ProjectID+"/roles/")
+		if role := s.Roles[id]; ok && (role == nil || role.Deleted) {
+			Fail(w, 400, "INVALID_ARGUMENT", "Role "+binding.Role+" is not supported for this resource.")
+			return true
+		}
+	}
+	return false
+}
+
 // resourcePolicy answers getIamPolicy and setIamPolicy of a resource of Policies.
 func (s *Server) resourcePolicy(w http.ResponseWriter, name, verb string, body []byte) {
 	switch verb {
@@ -315,7 +335,7 @@ func (s *Server) resourcePolicy(w http.ResponseWriter, name, verb string, body [
 			Fail(w, 400, "INVALID_ARGUMENT", "no policy")
 			return
 		}
-		if s.lagging(w, in.Policy) {
+		if s.lagging(w, in.Policy) || s.unknownRole(w, in.Policy) {
 			return
 		}
 		etag, _ := in.Policy["etag"].(string)

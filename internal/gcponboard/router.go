@@ -451,6 +451,7 @@ func (x *run) planCloudRun() (*step, error) {
 	}
 	if len(lines) == 0 {
 		x.noteImage()
+		x.joinServiceFeatures() // every grant is there
 		return nil, nil
 	}
 	lines = append(lines, listLines(x.lists)...)
@@ -484,6 +485,7 @@ func (x *run) planCloudRun() (*step, error) {
 			}
 		}
 		x.noteImage()
+		x.joinServiceFeatures()
 		if err := x.policyChanged("cloudRun"); err != nil {
 			return "", err
 		}

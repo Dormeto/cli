@@ -2,7 +2,9 @@ package gcponboard
 
 // The optional features (`--with cloud-sql,gke,upgrades`): each adds its APIs, custom roles and the router's grants to the
 // base ones, through the same steps (a grant on the controller or the waker is the cloudRun step's). The install record holds the choice; a run with fewer features than the record keeps the
-// record's (only the uninstall removes a feature).
+// record's (only the uninstall removes a feature). A feature granted on the router's two services (upgrades) comes with
+// the router: the access alone installs nothing of it, an image of the customer's own refuses it, and it joins the record
+// only once the cloudRun step has bound its grants on both services, since the router reads the record's features.
 
 import (
 	"encoding/json"
@@ -29,7 +31,7 @@ func featureSet(names ...[]string) []string {
 // the record holds a feature --with does not name, or APIs an earlier run asked for and was stopped before seeing them on
 // (they are recorded as this install's, whatever feature asked), and those of the record's features that are off are
 // turned on again. A feature joins the record only once its APIs are on (the apis step, or none to turn on): one Google
-// refuses must not block the runs after it.
+// refuses must not block the runs after it. One granted on the services waits for the cloudRun step (x.awaiting).
 func (x *run) useFeatures() error {
 	x.features = featureSet(x.rec.Features, x.r.With)
 	x.recordedFeatures = slices.Clone(x.rec.Features)
@@ -61,6 +63,10 @@ func (x *run) useFeatures() error {
 		if slices.Contains(x.rec.Features, name) {
 			continue
 		}
+		if onServices(name) {
+			x.awaiting = append(x.awaiting, name)
+			continue
+		}
 		if slices.ContainsFunc(access.Load().Features[name].APIs, func(api string) bool { return slices.Contains(x.turningOn, api) }) {
 			x.joining = append(x.joining, name)
 			continue
@@ -69,6 +75,63 @@ func (x *run) useFeatures() error {
 		x.recChanged = true
 	}
 	return nil
+}
+
+// onServices tells whether a feature has a grant on the router's controller or waker: it then needs the router.
+func onServices(feature string) bool {
+	return slices.ContainsFunc(access.Load().Features[feature].Router, func(g access.Grant) bool { return g.On == "controller" || g.On == "waker" })
+}
+
+// useServiceFeatures follows useRouter, which says what the run installs, for the features granted on the router's two
+// services. With the access alone, those asked for are left out of the run, which says so. With an image of the customer's
+// own, asked for or recorded, the run stops before any change: the router refuses to upgrade such an image (own-image), so
+// the feature's role and grants would be there for nothing.
+func (x *run) useServiceFeatures() error {
+	var onRouter []string
+	for _, name := range x.features {
+		if onServices(name) {
+			onRouter = append(onRouter, name)
+		}
+	}
+	if len(onRouter) == 0 {
+		return nil
+	}
+	def := embeddedRouterVersion()
+	if x.image == "" {
+		for _, name := range x.awaiting {
+			x.notice("the feature %s comes with the router, which the access alone does not install: nothing of it is installed. Give --with %s when you install the router (dormeto gcp routers install --version %s --with %s)",
+				name, name, def, name)
+			x.features = slices.DeleteFunc(x.features, func(f string) bool { return f == name })
+		}
+		x.awaiting = nil
+		return nil
+	}
+	if x.digest != "" {
+		return nil
+	}
+	for _, name := range onRouter {
+		if slices.Contains(x.awaiting, name) {
+			return &stop{2, fmt.Sprintf("--with %s: upgrades from the manager need Dormeto's image, and router %s runs an image of your own (%s), which the router refuses to upgrade. Run again without --with %s, or install Dormeto's image: dormeto gcp routers install --version %s --with %s.\nNothing was changed.",
+				name, x.n.router, x.image, name, def, name)}
+		}
+	}
+	name := onRouter[0]
+	if x.keepsRouter {
+		return &stop{2, fmt.Sprintf("router %s has the feature %s, which needs Dormeto's image, and runs an image of your own (%s): the router refuses to upgrade itself, and the feature's role and grants are left unused. Install Dormeto's image (dormeto gcp routers install --version %s), or uninstall the router (dormeto gcp routers uninstall) and install it again without the feature.\nNothing was changed.",
+			x.n.router, name, x.image, def)}
+	}
+	return &stop{2, fmt.Sprintf("--image: router %s has the feature %s, which needs Dormeto's image: with an image of your own (%s) the router refuses to upgrade itself, and the feature's role and grants would be left unused. Keep Dormeto's image (run without --image), or uninstall the router (dormeto gcp routers uninstall) and install it again with --image.\nNothing was changed.",
+		x.n.router, name, x.image)}
+}
+
+// joinServiceFeatures records the features granted on the two services, once both hold their grants: the cloudRun step
+// has bound them, or its plan found them all there.
+func (x *run) joinServiceFeatures() {
+	if len(x.awaiting) == 0 {
+		return
+	}
+	x.rec.Features = featureSet(x.rec.Features, x.awaiting)
+	x.awaiting, x.recChanged = nil, true
 }
 
 // everyAPI are the APIs of the manifest, the features' too.

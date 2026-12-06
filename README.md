@@ -2141,16 +2141,27 @@ dormeto gcp routers install --project my-project --region europe-west1 --with up
   `dmtr-<region>-waker`, and not on the project. It turns no API on.
 - Off by default: without it the router cannot change its own code, and `gcp routers install` upgrades it. The project's
   owner decides. IAM cannot limit which image an update deploys: the router's code deploys Dormeto's public image only.
+- It needs a router of Dormeto's image. An image of your own (`--image`) cannot have it, since the router refuses to
+  upgrade one: `--with upgrades` with `--image`, or on a router that runs a recorded image of yours, stops before any
+  change and exits 2 (`--with upgrades: upgrades from the manager need Dormeto's image, …`), and so does `--image` on a
+  router that has the feature. With `--access-only` nothing of the feature is installed, and the run says so: give
+  `--with upgrades` when you install the router.
 - The plan names the role and the two grants (`+ grant projects/<project>/roles/dormetoRouterUpgrade to
-  serviceAccount:dmtr-<region>@… on controller dmtr-<region>-controller`, and `on waker dmtr-<region>-waker`). An access
-  installed with `--access-only` has no service yet: the role is created and the feature recorded, and the run that
-  installs the router grants it. On a router already installed, one run with `--with upgrades` adds the role and the two
-  grants and changes nothing else.
-- As the other features, the install record keeps it and a run without `--with` keeps the record's. `uninstall` removes
-  the two grants with the services, and leaves the role in place unless `--delete-roles`.
-- `gcp routers show` says `upgrades: allowed from the manager` once the record has the feature and both services hold
-  the grant, else `upgrades: not allowed from the manager (dormeto gcp routers install --with upgrades allows them)`, or
-  `…, a grant of the feature upgrades is missing (dormeto gcp routers install grants it again)`.
+  serviceAccount:dmtr-<region>@… on controller dmtr-<region>-controller`, and `on waker dmtr-<region>-waker`). On a
+  router already installed at the CLI's router version, one run with `--with upgrades` adds the role and the two grants
+  and changes nothing else; an older router of Dormeto's image is upgraded to the CLI's version in the same run, as by
+  any install.
+- The install record keeps it, and a run without `--with` keeps the record's, as for the other features. But the record
+  has the feature only once both services hold the grant: a run stopped before that leaves a router without the feature,
+  which the same command again finishes. `uninstall` removes the two grants with the services, and leaves the role in
+  place unless `--delete-roles`.
+- `gcp routers show` says `upgrades: allowed from the manager` when the router runs Dormeto's image, its record has the
+  feature, both services hold the grant and its version has the `upgrade` action. Else it says why not: `upgrades: not
+  allowed from the manager (dormeto gcp routers install --with upgrades allows them)`; `upgrades: not from the manager,
+  this router runs your own image`; `…, a grant of the feature upgrades is missing (dormeto gcp routers install grants
+  it again)`; `upgrades: not known, the policy of <service> could not be read`; or `upgrades: not yet from the manager,
+  router <version> is too old for them (…)`. `--json` has the verdict as `"upgrades": true` or `false` in the router's
+  object.
 - It needs a router that has the `upgrade` action, router 0.45.0: an older router holds the grants and uses none.
 
 ### IP lists on Google Cloud

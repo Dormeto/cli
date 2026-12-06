@@ -197,8 +197,10 @@ func newGcpInstall(run gcpRun, version string) *cobra.Command {
 			"With --with upgrades the router may update its own two Cloud Run services to a newer release of Dormeto's image\n"+
 			"when the manager asks: the custom role dormetoRouterUpgrade (run.services.get, run.services.update), granted to\n"+
 			"the router's service account on its controller and on its waker only, not on the project, with no API to turn\n"+
-			"on. Off by default: without it the router cannot change its own code, and this command upgrades it. `dormeto\n"+
-			"gcp routers show` says which.\n\n"+
+			"on. Off by default: without it the router cannot change its own code, and this command upgrades it. It needs\n"+
+			"Dormeto's image (not --image, which stops the run) and a router that has the upgrade action; the record has it\n"+
+			"once both services hold the grant. With --access-only nothing of it is installed. `dormeto gcp routers show`\n"+
+			"says whether upgrades from the manager are allowed, and why not.\n\n"+
 			"With --ip-list name=<n>,url=<u>[,refresh_hours=<hours>] (repeatable) the router ignores the addresses of those\n"+
 			"lists: it downloads each over http(s), every 24 hours unless refresh_hours (AWS's name; refresh in 0.11.0) says\n"+
 			"otherwise, and an address on one never wakes a workload by a visit (only the action ignore exists on Google Cloud;\n"+

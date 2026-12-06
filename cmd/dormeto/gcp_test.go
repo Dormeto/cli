@@ -597,7 +597,9 @@ func TestGcpHelpNamesTheFeatureUpgrades(t *testing.T) {
 	}
 	// The role's permissions are the manifest's, in its order.
 	permissions := "dormetoRouterUpgrade (" + strings.Join(access.Load().Features["upgrades"].Roles["dormetoRouterUpgrade"].Permissions, ", ") + ")"
-	for _, want := range []string{"--with upgrades", permissions, "cloud-sql, gke, upgrades"} {
+	for _, want := range []string{"--with upgrades", permissions, "cloud-sql, gke, upgrades",
+		"It needs Dormeto's image (not --image, which stops the run) and a router that has the upgrade action",
+		"With --access-only nothing of it is installed"} {
 		if !strings.Contains(strings.Join(strings.Fields(out), " "), want) {
 			t.Errorf("install's help lacks %q", want)
 		}

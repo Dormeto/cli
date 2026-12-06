@@ -17,6 +17,7 @@ import (
 	"github.com/Dormeto/cli/internal/fleet"
 	"github.com/Dormeto/cli/internal/gcp"
 	"github.com/Dormeto/cli/internal/gcp/access"
+	"github.com/Dormeto/cli/internal/install"
 	"github.com/Dormeto/cli/internal/output"
 )
 
@@ -36,7 +37,9 @@ type RouterStatus struct {
 	Version string  `json:"version,omitempty"`
 	// Report is the controller's health "report" as it answered (a router of 0.41.0 and above: where it reports to the
 	// manager), null when it was told nowhere; absent from a router that answers none.
-	Report    json.RawMessage  `json:"report,omitempty"`
+	Report json.RawMessage `json:"report,omitempty"`
+	// Upgrades says whether the manager can upgrade the router (upgradesVerdict): the text's `upgrades:` line says why not.
+	Upgrades  bool             `json:"upgrades"`
 	Resources []ResourceStatus `json:"resources"`
 	Grants    []GrantStatus    `json:"grants"`
 }
@@ -234,6 +237,7 @@ func (x *run) routerStatus() RouterStatus {
 	if st.Record != nil {
 		st.Grants = x.grantStatuses(st.Record.Grants)
 	}
+	st.Upgrades, _ = upgradesVerdict(x.n.project, st)
 	st.OK = st.Record != nil
 	for _, res := range st.Resources {
 		st.OK = st.OK && res.OK
@@ -308,19 +312,44 @@ func (x *run) grantStatuses(grants []RecordGrant) []GrantStatus {
 // upgradesFeature is the feature that lets a router update its own two services when the manager asks.
 const upgradesFeature = "upgrades"
 
-// upgradesWords say whether the manager can upgrade the router: allowed once the install record has the feature upgrades
-// and the policies of the two services hold each of its grants (the manifest's).
-func upgradesWords(project string, r RouterStatus) string {
-	if r.Record == nil || !slices.Contains(r.Record.Features, upgradesFeature) {
-		return "not allowed from the manager (dormeto gcp routers install --with " + upgradesFeature + " allows them)"
+// firstUpgradeRouter is the first router version that has the `upgrade` action: an older one holds the feature's grants
+// and uses none. That router is not released at the time of writing: its release corrects this number if it ships under
+// another.
+const firstUpgradeRouter = "0.45.0"
+
+// upgradesVerdict says whether the manager can upgrade the router, and in words why not: only a router of Dormeto's image
+// (the router refuses to upgrade one of --image), whose install record has the feature upgrades, whose two services'
+// policies were read and hold each of the feature's grants (the manifest's: the role, the target and the router's own
+// account), and whose recorded version has the upgrade action.
+func upgradesVerdict(project string, r RouterStatus) (bool, string) {
+	if r.Record == nil || r.Record.Image == "" {
+		return false, ""
 	}
+	if r.Record.Digest == "" {
+		return false, "not from the manager, this router runs your own image"
+	}
+	if !slices.Contains(r.Record.Features, upgradesFeature) {
+		return false, "not allowed from the manager (dormeto gcp routers install --with " + upgradesFeature + " allows them)"
+	}
+	x := &run{n: newNames(project, r.Region)}
+	missing := false
 	for _, want := range access.Load().Features[upgradesFeature].Router {
 		role := strings.ReplaceAll(want.Role, "{project}", project)
-		if !slices.ContainsFunc(r.Grants, func(g GrantStatus) bool { return g.Present && g.On == want.On && g.Role == role }) {
-			return "not allowed from the manager, a grant of the feature " + upgradesFeature + " is missing (dormeto gcp routers install grants it again)"
+		ours := func(g GrantStatus) bool {
+			return g.On == want.On && g.Role == role && g.Member == x.n.member && g.Condition == nil
 		}
+		if slices.ContainsFunc(r.Grants, func(g GrantStatus) bool { return ours(g) && g.Error != "" }) {
+			return false, "not known, the policy of " + x.where(want.On) + " could not be read"
+		}
+		missing = missing || !slices.ContainsFunc(r.Grants, func(g GrantStatus) bool { return ours(g) && g.Present })
 	}
-	return "allowed from the manager"
+	if missing {
+		return false, "not allowed from the manager, a grant of the feature " + upgradesFeature + " is missing (dormeto gcp routers install grants it again)"
+	}
+	if v := r.Record.RouterVersion; !install.IsVersion(v) || install.CompareVersions(v, firstUpgradeRouter) < 0 {
+		return false, "not yet from the manager, router " + v + " is too old for them (router " + firstUpgradeRouter + " is the first that takes them): dormeto gcp routers install upgrades it"
+	}
+	return true, "allowed from the manager"
 }
 
 // reportLine says what the router's health answered under "report": "" for an older router, which answers none.
@@ -396,7 +425,8 @@ func PrintStatus(w io.Writer, rep StatusReport) error {
 			}
 			if r.Record.Image != "" {
 				fmt.Fprintf(&b, "  custom pages: %s\n", fleet.OnOff(r.Record.CustomPages))
-				fmt.Fprintf(&b, "  upgrades: %s\n", upgradesWords(rep.Project.ID, r))
+				_, words := upgradesVerdict(rep.Project.ID, r)
+				fmt.Fprintf(&b, "  upgrades: %s\n", words)
 			}
 			for _, e := range r.Record.Rbac {
 				fmt.Fprintf(&b, "  Kubernetes access: Role and RoleBinding dormeto-%s, namespace %s, cluster %s\n", e.Workload, e.Namespace, e.Cluster)

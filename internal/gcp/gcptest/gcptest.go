@@ -491,7 +491,7 @@ func (s *Server) resourceManager(w http.ResponseWriter, r *http.Request, rest st
 			Fail(w, 403, "PERMISSION_DENIED", "Permission 'resourcemanager.projects.setIamPolicy' denied")
 			return
 		}
-		if s.lagging(w, in.Policy) {
+		if s.lagging(w, in.Policy) || s.unknownRole(w, in.Policy) {
 			return
 		}
 		s.Policy = in.Policy
