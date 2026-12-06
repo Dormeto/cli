@@ -115,7 +115,7 @@ type Request struct {
 	// and ID is --workload.
 	GKECluster, Namespace string
 
-	// With are the optional features (--with): cloud-sql, gke.
+	// With are the optional features (--with): cloud-sql, gke, upgrades.
 	With []string
 
 	// IPLists are the router's IP lists (--ip-list); NoIPLists clears them (--no-ip-lists).

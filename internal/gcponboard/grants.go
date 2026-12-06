@@ -1,7 +1,7 @@
 package gcponboard
 
 // The router's grants (the manifest's router grants on the project, the queue and the service account, and on the
-// controller, which the cloudRun step gives), the projectBindings step, and the IAM differences every binding step prints:
+// controller and the waker, which the cloudRun step gives), the projectBindings step, and the IAM differences every binding step prints:
 // each grant added or removed, Dormeto's when it is one of the router's grants, else Google's, recorded with the step
 // after which it appeared. Bindings are only ever added, with the policy's etag (Update); none is changed or removed.
 
@@ -13,8 +13,8 @@ import (
 	"github.com/Dormeto/cli/internal/gcp/access"
 )
 
-// accessGrant is one of the router's grants, its placeholders filled, and where it is: project, queue, serviceAccount or
-// controller.
+// accessGrant is one of the router's grants, its placeholders filled, and where it is: project, queue, serviceAccount,
+// controller or waker (access.GrantTargets).
 type accessGrant struct {
 	Grant
 	On      string
@@ -66,7 +66,8 @@ func (x *run) grantsOn(on string) []accessGrant {
 	return out
 }
 
-// grantOn is the one grant on a queue, a service account or the controller.
+// grantOn is the one grant on a queue or a service account. The two services have as many as the features bring
+// (grantsOn): one on the controller without any, none on the waker.
 func (x *run) grantOn(on string) accessGrant { return x.grantsOn(on)[0] }
 
 // ours tells whether a grant is one of the router's.
@@ -88,6 +89,8 @@ func (x *run) where(on string) string {
 		return "service account " + x.n.email
 	case "controller":
 		return "controller " + x.n.controller
+	case "waker":
+		return "waker " + x.n.waker
 	}
 	return "the project"
 }
@@ -160,7 +163,8 @@ func (x *run) planProjectBindings() (*step, error) {
 	}}, nil
 }
 
-// bind adds a grant to the policy of the queue or the service account and prints the policy's difference.
+// bind adds a grant to the policy of the queue, the service account or one of the two services and prints the policy's
+// difference.
 func (x *run) bind(rp ResourcePolicy, g accessGrant) error {
 	var res Result
 	err := x.settle(func() error {
@@ -180,7 +184,7 @@ func (x *run) stepOf(on string) string {
 	switch on {
 	case "serviceAccount":
 		return "serviceAccountBinding"
-	case "controller":
+	case "controller", "waker":
 		return "cloudRun"
 	}
 	return on

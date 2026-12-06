@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/Dormeto/cli/internal/gcp/access"
 	"github.com/Dormeto/cli/internal/gcponboard"
 )
 
@@ -584,5 +585,26 @@ func TestTheGcpRoutersCommandListsInstallUninstallAndShow(t *testing.T) {
 	}
 	if strings.Contains(out, "gcp status") {
 		t.Errorf("the old name in\n%s", out)
+	}
+}
+
+// --with upgrades (the Google Cloud router upgrade design's §4.1): the install's help names the feature, its role and
+// where it is granted, and --with lists it on the three commands that take it.
+func TestGcpHelpNamesTheFeatureUpgrades(t *testing.T) {
+	out, _, code := executed(t, build{}, "gcp", "routers", "install", "--help")
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	// The role's permissions are the manifest's, in its order.
+	permissions := "dormetoRouterUpgrade (" + strings.Join(access.Load().Features["upgrades"].Roles["dormetoRouterUpgrade"].Permissions, ", ") + ")"
+	for _, want := range []string{"--with upgrades", permissions, "cloud-sql, gke, upgrades"} {
+		if !strings.Contains(strings.Join(strings.Fields(out), " "), want) {
+			t.Errorf("install's help lacks %q", want)
+		}
+	}
+	for _, args := range [][]string{{"gcp", "check", "--help"}, {"gcp", "routers", "uninstall", "--help"}} {
+		if out, _, _ := executed(t, build{}, args...); !strings.Contains(out, "cloud-sql, gke, upgrades") {
+			t.Errorf("%v: --with does not list upgrades", args)
+		}
 	}
 }

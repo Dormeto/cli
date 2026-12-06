@@ -3,7 +3,7 @@ package gcponboard
 // The verification after the apply, read only: the router's grants in the project's, the queue's and the service
 // account's policies, the custom roles' permissions, the service account, the database, the queue and the log view's
 // filter; with the router, the
-// grant on the controller and the router itself (verifyRouter). The project's
+// grants on the controller and on the waker and the router itself (verifyRouter). The project's
 // policy must hold exactly what it held at the start of this run, the grants this run added and those Google added
 // during it: any other difference is said as a warning (someone else's change during the run, not the install's to
 // undo). The record's before, the first install's, is the uninstall's, not this comparison's.
@@ -93,7 +93,12 @@ func (x *run) verify() (warnings []string, err error) {
 	}
 
 	if x.image != "" {
-		lacks(RunPolicy(x.n.project, x.n.region, x.n.controller), x.where("controller"), x.grantOn("controller"))
+		for _, s := range []serviceSettings{x.controllerSettings(), x.wakerSettings()} {
+			// The waker has grants only with a feature that brings some: without, its policy is not read.
+			if grants := x.grantsOn(s.role); len(grants) > 0 {
+				lacks(x.servicePolicy(s), x.where(s.role), grants...)
+			}
+		}
 		problems = append(problems, x.verifyRouter()...)
 	}
 

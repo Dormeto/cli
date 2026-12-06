@@ -1,7 +1,7 @@
 package gcponboard
 
 // The router's steps of `dormeto gcp routers install`, after the access: cloudRun (the controller, its invoker binding to the
-// router, the waker with its invoker check off), neg (the waker's serverless network endpoint group) and job (the check
+// router, the waker with its invoker check off, and the grants a feature brings on either service), neg (the waker's serverless network endpoint group) and job (the check
 // every 5 minutes). The image is checked while planning, before any change. Its tag is the router's version: set in
 // DMT_VERSION, recorded, and what the controller's health must answer. Dormeto's public image is deployed by its digest
 // (image.go). A new image changes the two services only.
@@ -396,68 +396,92 @@ func (x *run) noteImage() {
 	}
 }
 
-// planCloudRun plans the cloudRun step: the controller, its invoker binding, the waker.
-func (x *run) planCloudRun() (*step, error) {
-	controller, waker := x.controllerSettings(), x.wakerSettings()
-	lines, writeController, gotController, err := x.planService(controller)
-	if err != nil {
-		return nil, err
+// servicePolicy is the IAM policy of one of the router's two services (role: controller or waker).
+func (x *run) servicePolicy(s serviceSettings) ResourcePolicy {
+	return RunPolicy(x.n.project, x.n.region, s.name)
+}
+
+// planServiceGrants plans the router's grants on one of its two services: the controller's invoker binding, and those the
+// features bring on either. It returns the grants the service's policy lacks, with their plan lines; a service that does
+// not exist yet (got nil) lacks them all, and one with no grant has no policy read.
+func (x *run) planServiceGrants(s serviceSettings, got *runService) (missing []accessGrant, lines []string, err error) {
+	grants := x.grantsOn(s.role)
+	if len(grants) == 0 {
+		return nil, nil, nil
 	}
-	g := x.grantOn("controller")
-	rp := RunPolicy(x.n.project, x.n.region, x.n.controller)
-	grant := true
-	if gotController != nil {
-		p, err := x.readPolicy(rp)
+	var p *Policy
+	if got != nil {
+		if p, err = x.readPolicy(x.servicePolicy(s)); err != nil {
+			return nil, nil, err
+		}
+	}
+	for _, g := range grants {
+		if p != nil && holds(p, g.Grant) {
+			x.foundGrant(g)
+			continue
+		}
+		missing = append(missing, g)
+		lines = append(lines, "+ grant "+x.describe(g.Grant, g.On))
+	}
+	return missing, lines, nil
+}
+
+// planCloudRun plans the cloudRun step: the controller and its grants (its invoker binding, a feature's), then the waker and
+// its grants (a feature's only).
+func (x *run) planCloudRun() (*step, error) {
+	type planned struct {
+		settings serviceSettings
+		write    func() (string, error)
+		got      *runService
+		missing  []accessGrant
+	}
+	var services []planned
+	var lines []string
+	for _, s := range []serviceSettings{x.controllerSettings(), x.wakerSettings()} {
+		serviceLines, write, got, err := x.planService(s)
 		if err != nil {
 			return nil, err
 		}
-		if holds(p, g.Grant) {
-			grant = false
-			x.foundGrant(g)
+		missing, grantLines, err := x.planServiceGrants(s, got)
+		if err != nil {
+			return nil, err
 		}
+		lines = append(append(lines, serviceLines...), grantLines...)
+		services = append(services, planned{s, write, got, missing})
 	}
-	if grant {
-		lines = append(lines, "+ grant "+x.describe(g.Grant, g.On))
-	}
-	wakerLines, writeWaker, gotWaker, err := x.planService(waker)
-	if err != nil {
-		return nil, err
-	}
-	lines = append(lines, wakerLines...)
 	if len(lines) == 0 {
 		x.noteImage()
 		return nil, nil
 	}
 	lines = append(lines, listLines(x.lists)...)
-	lines = append(lines, x.customPagesLines(x.movesCustomPages(controller, gotController) || x.movesCustomPages(waker, gotWaker))...)
+	moves := false
+	for _, p := range services {
+		moves = moves || x.movesCustomPages(p.settings, p.got)
+	}
+	lines = append(lines, x.customPagesLines(moves)...)
 	return &step{name: "cloudRun", lines: lines, apply: func() (string, error) {
 		if err := x.catchUp(); err != nil {
 			return "", err
 		}
 		var done []string
-		if writeController != nil {
-			d, err := writeController()
-			if err != nil {
-				return "", err
+		for _, p := range services {
+			if p.write != nil {
+				d, err := p.write()
+				if err != nil {
+					return "", err
+				}
+				done = append(done, d)
 			}
-			done = append(done, d)
-		}
-		if grant {
-			if err := x.bind(rp, g); err != nil {
-				return "", err
+			for _, g := range p.missing {
+				if err := x.bind(x.servicePolicy(p.settings), g); err != nil {
+					return "", err
+				}
+				if p.write != nil {
+					done = append(done, "granted "+g.Role+" on it")
+				} else {
+					done = append(done, "granted "+g.Role+" on "+p.settings.name)
+				}
 			}
-			if writeController != nil {
-				done = append(done, "granted "+g.Role+" on it")
-			} else {
-				done = append(done, "granted "+g.Role+" on "+x.n.controller)
-			}
-		}
-		if writeWaker != nil {
-			d, err := writeWaker()
-			if err != nil {
-				return "", err
-			}
-			done = append(done, d)
 		}
 		x.noteImage()
 		if err := x.policyChanged("cloudRun"); err != nil {

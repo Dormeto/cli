@@ -30,11 +30,17 @@ type Role struct {
 	Permissions []string `json:"permissions"`
 }
 
-// Grant is one of the router's grants: a role on a resource kind.
+// Grant is one of the router's grants: a role on a resource kind (GrantTargets).
 type Grant struct {
 	Role      string     `json:"role"`
 	On        string     `json:"on"`
 	Condition *Condition `json:"condition,omitempty"`
+}
+
+// GrantTargets are where a router's grant can be: the project, the router's queue, its service account, and its two Cloud
+// Run services, the controller and the waker.
+func GrantTargets() []string {
+	return []string{"project", "queue", "serviceAccount", "controller", "waker"}
 }
 
 // Feature is an optional access (`--with`): its APIs, custom roles, the router's grants and, per `dormeto gcp` command, the
@@ -98,9 +104,11 @@ type Manager struct {
 	Impersonation Impersonation `json:"impersonation"`
 }
 
-// Manifest is access.json.
+// Manifest is access.json. Install is the number of the install's access: the router refuses an upgrade to a version whose
+// number differs, which needs the CLI.
 type Manifest struct {
 	Version    int                 `json:"version"`
+	Install    int                 `json:"install"`
 	APIs       []string            `json:"apis"`
 	Roles      map[string]Role     `json:"roles"`
 	Predefined map[string][]string `json:"predefined"`
@@ -160,6 +168,20 @@ func parse(b []byte) (Manifest, error) {
 	}
 	if m.Version != 1 || len(m.commands) == 0 {
 		return m, fmt.Errorf("version %d with %d commands", m.Version, len(m.commands))
+	}
+	if m.Install < 1 {
+		return m, fmt.Errorf("install %d: a number from 1 is needed", m.Install)
+	}
+	grants := map[string][]Grant{"router": m.Router}
+	for name, f := range m.Features {
+		grants["features."+name+".router"] = f.Router
+	}
+	for where, list := range grants {
+		for _, g := range list {
+			if !slices.Contains(GrantTargets(), g.On) {
+				return m, fmt.Errorf("%s: a grant of %s on %q, which is none of %s", where, g.Role, g.On, strings.Join(GrantTargets(), ", "))
+			}
+		}
 	}
 	return m, parseManager(b, &m.Manager)
 }

@@ -64,7 +64,7 @@ func TestNeedsIsSortedUniqueUnion(t *testing.T) {
 }
 
 func TestFeaturesAreCheckedAndAddTheirOperatorPermissions(t *testing.T) {
-	if got := FeatureNames(); !reflect.DeepEqual(got, []string{"cloud-sql", "gke"}) {
+	if got := FeatureNames(); !reflect.DeepEqual(got, []string{"cloud-sql", "gke", "upgrades"}) {
 		t.Fatalf("got %v", got)
 	}
 	if CheckFeatures([]string{"gke"}) != nil || CheckFeatures([]string{"gke", "nope"}) == nil {
@@ -157,5 +157,64 @@ func TestStepNeedsAreTheNamedStepsPermissions(t *testing.T) {
 	}
 	if StepNeeds("nope", "read") != nil || len(StepNeeds("connect", "nope")) != 0 {
 		t.Fatal("an unknown command or step needs something")
+	}
+}
+
+// The install's number: a change of it says a router's upgrade needs the CLI (its access changes).
+func TestInstallNumberIsLoaded(t *testing.T) {
+	if got := Load().Install; got != 1 {
+		t.Fatalf("install %d", got)
+	}
+	if _, err := parse([]byte(strings.Replace(string(raw), `"install": 1,`, "", 1))); err == nil || !strings.Contains(err.Error(), "install") {
+		t.Fatalf("a manifest without install: %v", err)
+	}
+}
+
+// The feature upgrades: no API, one custom role, granted on the router's two services, and nothing more for the operator.
+func TestFeatureUpgradesGrantsItsRoleOnTheTwoServices(t *testing.T) {
+	f, ok := Load().Features["upgrades"]
+	if !ok || len(f.APIs) != 0 || len(f.Operator) != 0 || len(f.Roles) != 1 {
+		t.Fatalf("upgrades %+v", f)
+	}
+	// The role's permissions are the router's to say (its calls): here, that it reads and updates services, and nothing
+	// outside Cloud Run.
+	got := f.Roles["dormetoRouterUpgrade"].Permissions
+	if !slices.Contains(got, "run.services.get") || !slices.Contains(got, "run.services.update") ||
+		slices.ContainsFunc(got, func(p string) bool { return !strings.HasPrefix(p, "run.") }) {
+		t.Fatalf("permissions %v", got)
+	}
+	const role = "projects/{project}/roles/dormetoRouterUpgrade"
+	if !reflect.DeepEqual(f.Router, []Grant{{Role: role, On: "controller"}, {Role: role, On: "waker"}}) {
+		t.Fatalf("grants %+v", f.Router)
+	}
+	for _, command := range Commands() {
+		if !reflect.DeepEqual(NeedsWith(command, []string{"upgrades"}), Needs(command)) {
+			t.Errorf("upgrades adds permissions to %s", command)
+		}
+	}
+	// What grants it is the base install's: the cloudRun step sets the policy of both services.
+	for _, p := range []string{"run.services.getIamPolicy", "run.services.setIamPolicy"} {
+		if !slices.Contains(StepNeeds("install-router", "cloudRun"), p) {
+			t.Errorf("install-router's cloudRun lacks %s", p)
+		}
+	}
+	if !slices.Contains(StepNeeds("install", "roles"), "iam.roles.create") {
+		t.Error("install's roles lacks iam.roles.create")
+	}
+}
+
+// A grant's target is one the install knows where to grant: any other is refused, not taken for the project.
+func TestParseRefusesAGrantOnAnUnknownTarget(t *testing.T) {
+	for _, on := range GrantTargets() {
+		if _, err := parse([]byte(strings.Replace(string(raw), `"on": "waker"`, `"on": "`+on+`"`, 1))); err != nil {
+			t.Errorf("%s: %v", on, err)
+		}
+	}
+	if !slices.Contains(GrantTargets(), "waker") {
+		t.Fatalf("targets %v", GrantTargets())
+	}
+	_, err := parse([]byte(strings.Replace(string(raw), `"on": "waker"`, `"on": "wakr"`, 1)))
+	if err == nil || !strings.Contains(err.Error(), `"wakr"`) {
+		t.Fatalf("got %v", err)
 	}
 }

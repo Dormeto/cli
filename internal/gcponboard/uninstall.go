@@ -343,7 +343,8 @@ func (x *run) planNEGRemoval() (*step, error) {
 	})
 }
 
-// planCloudRunRemoval removes the waker, then the controller, and with it its invoker binding.
+// planCloudRunRemoval removes the waker, then the controller, and with each the grants on it: the controller's invoker
+// binding, a feature's on either.
 func (x *run) planCloudRunRemoval() (*step, error) {
 	var steps []*step
 	for _, name := range []string{x.n.waker, x.n.controller} {
@@ -359,6 +360,8 @@ func (x *run) planCloudRunRemoval() (*step, error) {
 		}
 		if name == x.n.controller {
 			s = x.withGrants(s, "controller")
+		} else {
+			s = x.withGrants(s, "waker")
 		}
 		if s != nil {
 			steps = append(steps, s)

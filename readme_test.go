@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Dormeto/cli/internal/aws"
+	"github.com/Dormeto/cli/internal/gcp/access"
 	"github.com/Dormeto/cli/internal/options"
 	"github.com/Dormeto/cli/internal/schedule"
 )
@@ -257,6 +258,10 @@ func TestReadmeGoogleCloudCoversTheFeaturesTheirFlagsAndTheirLimits(t *testing.T
 		"--with cloud-sql,gke", "dormetoRouterDatabasesRead", "dormetoRouterDatabases", "dormetoRouterKubernetes",
 		"`roles/container.serviceAgent`", "`roles/file.serviceAgent`", "`roles/container.defaultNodeServiceAgent`",
 		"container-engine-robot", "cloud-filer", "gcp-sa-gkenode", "gcp-sa-cloud-sql",
+		// upgrades from the manager: the feature, its role and its two grants, off by default
+		"--with upgrades", "`dormetoRouterUpgrade` (`" + strings.Join(access.Load().Features["upgrades"].Roles["dormetoRouterUpgrade"].Permissions, "`, `") + "`)",
+		"on its own two services, `dmtr-<region>-controller` and `dmtr-<region>-waker`, and not on the project",
+		"Off by default", "`upgrades: allowed from the manager`", "`upgrades: not allowed from the manager",
 		"`autoscaling`", "`containerfilesystem`", "`dns`", "`file`", "`gkebackup`", "`networkconnectivity`",
 		// IP lists
 		"--ip-list name=<n>,url=<u>[,refresh_hours=<hours>]", "--no-ip-lists", "`DMT_IP_LISTS`", "512 MiB",

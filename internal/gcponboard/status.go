@@ -16,6 +16,7 @@ import (
 
 	"github.com/Dormeto/cli/internal/fleet"
 	"github.com/Dormeto/cli/internal/gcp"
+	"github.com/Dormeto/cli/internal/gcp/access"
 	"github.com/Dormeto/cli/internal/output"
 )
 
@@ -286,6 +287,7 @@ func (x *run) grantStatuses(grants []RecordGrant) []GrantStatus {
 		"queue":          QueuePolicy(x.n.project, x.n.region, x.n.queue),
 		"serviceAccount": ServiceAccountPolicy(x.n.project, x.n.email),
 		"controller":     RunPolicy(x.n.project, x.n.region, x.n.controller),
+		"waker":          RunPolicy(x.n.project, x.n.region, x.n.waker),
 	}
 	policies, failures := map[string]*Policy{}, map[string]string{}
 	out := []GrantStatus{}
@@ -301,6 +303,24 @@ func (x *run) grantStatuses(grants []RecordGrant) []GrantStatus {
 			Present: policies[g.On] != nil && holds(policies[g.On], Grant{Role: g.Role, Member: g.Member, Condition: g.Condition})})
 	}
 	return out
+}
+
+// upgradesFeature is the feature that lets a router update its own two services when the manager asks.
+const upgradesFeature = "upgrades"
+
+// upgradesWords say whether the manager can upgrade the router: allowed once the install record has the feature upgrades
+// and the policies of the two services hold each of its grants (the manifest's).
+func upgradesWords(project string, r RouterStatus) string {
+	if r.Record == nil || !slices.Contains(r.Record.Features, upgradesFeature) {
+		return "not allowed from the manager (dormeto gcp routers install --with " + upgradesFeature + " allows them)"
+	}
+	for _, want := range access.Load().Features[upgradesFeature].Router {
+		role := strings.ReplaceAll(want.Role, "{project}", project)
+		if !slices.ContainsFunc(r.Grants, func(g GrantStatus) bool { return g.Present && g.On == want.On && g.Role == role }) {
+			return "not allowed from the manager, a grant of the feature " + upgradesFeature + " is missing (dormeto gcp routers install grants it again)"
+		}
+	}
+	return "allowed from the manager"
 }
 
 // reportLine says what the router's health answered under "report": "" for an older router, which answers none.
@@ -376,6 +396,7 @@ func PrintStatus(w io.Writer, rep StatusReport) error {
 			}
 			if r.Record.Image != "" {
 				fmt.Fprintf(&b, "  custom pages: %s\n", fleet.OnOff(r.Record.CustomPages))
+				fmt.Fprintf(&b, "  upgrades: %s\n", upgradesWords(rep.Project.ID, r))
 			}
 			for _, e := range r.Record.Rbac {
 				fmt.Fprintf(&b, "  Kubernetes access: Role and RoleBinding dormeto-%s, namespace %s, cluster %s\n", e.Workload, e.Namespace, e.Cluster)

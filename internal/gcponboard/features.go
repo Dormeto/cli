@@ -1,7 +1,7 @@
 package gcponboard
 
-// The optional features (`--with cloud-sql,gke`): each adds its APIs, custom roles and the router's grants to the base
-// ones, through the same steps. The install record holds the choice; a run with fewer features than the record keeps the
+// The optional features (`--with cloud-sql,gke,upgrades`): each adds its APIs, custom roles and the router's grants to the
+// base ones, through the same steps (a grant on the controller or the waker is the cloudRun step's). The install record holds the choice; a run with fewer features than the record keeps the
 // record's (only the uninstall removes a feature).
 
 import (

@@ -1882,13 +1882,15 @@ dormeto gcp routers uninstall --project my-project --region europe-west1
   with the waker's invoker check off (its ingress admits only the load balancer), the waker's network endpoint group and
   the check job `dmtr-<region>-check` (every 5 minutes). Run again, it plans only the differences, and shows the
   project's bindings its record does not explain, recording those of Google's service agents. It never changes or
-  removes a binding it did not add. `--with` adds the [optional access](#optional-access-cloud-sql-and-gke), `--ip-list`
+  removes a binding it did not add. `--with` adds the [optional access](#optional-access-cloud-sql-and-gke) (and
+  [upgrades from the manager](#optional-access-upgrades-from-the-manager)), `--ip-list`
   the router's [IP lists](#ip-lists-on-google-cloud), and `--custom-pages` turns on [custom waiting
   pages](#the-waiting-page-on-google-cloud). A router installed before the fallback machine types needs a run of `gcp
   routers install` again: it adds `compute.instances.setMachineType` to the role `dormetoRouterBackends`.
 - **`gcp routers show`** (read-only, `--json`) shows the router's record and live state: version, services, controller
   health, queue, job, database and grants, and the record's features, IP lists, custom pages switch (`custom pages: on` or
-  `off`) and Kubernetes access. A router of 0.41.0 and above adds a `manager:` row from its health's `report`: `reports to
+  `off`) and Kubernetes access, and says whether [upgrades from the
+  manager](#optional-access-upgrades-from-the-manager) are allowed. A router of 0.41.0 and above adds a `manager:` row from its health's `report`: `reports to
   <host>, last <time>` (or `none sent yet`), `reports refused by <host>: the manager does not know this router (dormeto gcp
   connect)`, `reports to <host> failing: <error>, last sent <time>`, `not told where to report (…)` or `report state not
   read: <error>`; an older router has no such row. `--json` has the answer as `report` in the router's object, beside
@@ -2126,6 +2128,30 @@ next run. `uninstall` leaves them, and the APIs, in place.
 | `gke` | `container.googleapis.com` turned on | `roles/container.serviceAgent` to `service-<project number>@container-engine-robot.iam.gserviceaccount.com` and `roles/file.serviceAgent` to `service-<project number>@cloud-filer.iam.gserviceaccount.com`; six APIs turned on with it, `.googleapis.com` each: `autoscaling`, `containerfilesystem`, `dns`, `file`, `gkebackup`, `networkconnectivity` |
 | `gke` | a GKE cluster created (yours: the CLI creates none) | `roles/container.defaultNodeServiceAgent` to `service-<project number>@gcp-sa-gkenode.iam.gserviceaccount.com` |
 | `cloud-sql` | `sqladmin.googleapis.com` turned on, a Cloud SQL instance created | no binding and no other API; each instance has a service account of its own, `p<project number>-…@gcp-sa-cloud-sql.iam.gserviceaccount.com`, with no binding on the project |
+
+### Optional access: upgrades from the manager
+
+```sh
+dormeto gcp routers install --project my-project --region europe-west1 --with upgrades
+```
+
+- `upgrades` lets the router update its own two Cloud Run services to a newer release of Dormeto's router image when
+  the manager asks. It adds one custom role, `dormetoRouterUpgrade` (`run.services.get`, `run.services.update`),
+  granted to the router's service account on its own two services, `dmtr-<region>-controller` and
+  `dmtr-<region>-waker`, and not on the project. It turns no API on.
+- Off by default: without it the router cannot change its own code, and `gcp routers install` upgrades it. The project's
+  owner decides. IAM cannot limit which image an update deploys: the router's code deploys Dormeto's public image only.
+- The plan names the role and the two grants (`+ grant projects/<project>/roles/dormetoRouterUpgrade to
+  serviceAccount:dmtr-<region>@… on controller dmtr-<region>-controller`, and `on waker dmtr-<region>-waker`). An access
+  installed with `--access-only` has no service yet: the role is created and the feature recorded, and the run that
+  installs the router grants it. On a router already installed, one run with `--with upgrades` adds the role and the two
+  grants and changes nothing else.
+- As the other features, the install record keeps it and a run without `--with` keeps the record's. `uninstall` removes
+  the two grants with the services, and leaves the role in place unless `--delete-roles`.
+- `gcp routers show` says `upgrades: allowed from the manager` once the record has the feature and both services hold
+  the grant, else `upgrades: not allowed from the manager (dormeto gcp routers install --with upgrades allows them)`, or
+  `…, a grant of the feature upgrades is missing (dormeto gcp routers install grants it again)`.
+- It needs a router that has the `upgrade` action, router 0.45.0: an older router holds the grants and uses none.
 
 ### IP lists on Google Cloud
 

@@ -30,6 +30,7 @@ func TestStatusText(t *testing.T) {
 		"Router dmtr-europe-west1, region europe-west1: version 0.34.0, image " + routerImage + "\n" +
 		"  installed 2026-10-29T10:00:00Z, updated 2026-10-29T10:00:00Z by me@example.com with the CLI 0.8.0\n" +
 		"  custom pages: off\n" +
+		"  upgrades: not allowed from the manager (dormeto gcp routers install --with upgrades allows them)\n" +
 		"  ✓ service " + controllerName + ": ready, image " + routerImage + ", " + controllerURL + "\n" +
 		"  ✓ service " + wakerName + ": ready, image " + routerImage + "\n" +
 		"  ✓ health " + controllerURL + ": version 0.34.0\n" +
