@@ -1,6 +1,7 @@
 package main
 
-// `dormeto aws routers upgrade` and `dormeto gcp routers upgrade`, one run: the plan (routers upgraded, routers skipped and
+// `dormeto aws routers upgrade` (every router of the manager) and `dormeto gcp routers upgrade` (its Google Cloud routers
+// alone, an AWS router named there exiting 2), one run: the plan (routers upgraded, routers skipped and
 // why), the confirmation, then one upgrade-router operation per router started in the manager and followed until it ends.
 // Exit codes: 0 (also when the confirmation is declined: nothing started); 1 when an upgrade failed or did not start, the
 // manager refused, a Google Cloud router named is one the manager does not upgrade, or --timeout stopped the following; 2 for a bad flag or argument, or no --yes without a terminal; 128 and the
@@ -11,11 +12,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 
 	"github.com/Dormeto/cli/internal/fleet"
 	"github.com/Dormeto/cli/internal/install"
@@ -28,37 +29,50 @@ const unfinishedHint = "the started upgrades go on in the manager: follow them i
 // followEvery is how often an operation is read while it runs.
 const followEvery = 5 * time.Second
 
-// upgradeLong is the help both upgrade commands share: `dormeto aws routers upgrade` and `dormeto gcp routers upgrade` are
-// one run on the manager's routers, of both clouds.
-const upgradeLong = "Upgrade the routers named, narrowed by the filters (--all takes neither: every router of the manager, AWS's and\n" +
-	"Google Cloud's). A router written in Terraform, up to date, newer than the version available, of unknown version or busy\n" +
-	"with an operation is skipped, and the reason printed. A Google Cloud router is upgraded when the manager says it can be\n" +
-	"(installed --with upgrades, on Dormeto's image, with the access the release needs); otherwise it is skipped with the\n" +
-	"manager's sentence, which ends with the command that upgrades it, and named, it stops the run with that sentence before\n" +
-	"anything starts (exit 1). The plan is printed, then confirmed on a terminal (--yes without one; --dry-run stops there).\n" +
-	"The upgrades run in the manager, at most --concurrency at once; Ctrl-C or --timeout stops the following, not the\n" +
-	"upgrades."
-
-func newRoutersUpgrade(f *fleetFlags, deps fleetDeps) *cobra.Command {
-	return routersUpgradeCommand(f, deps, upgradeLong, "region")
+// upgradeCommand is what differs between `dormeto aws routers upgrade` and `dormeto gcp routers upgrade`.
+type upgradeCommand struct {
+	short, long, all string
+	gcp              bool // Google Cloud routers alone
 }
 
-// newGcpRoutersUpgrade is `dormeto gcp routers upgrade`: `dormeto aws routers upgrade`'s run, the manager found as
-// `dormeto gcp connect` finds it (--profile, --env, --api-url, and --manager-region for the fleet commands' --region,
-// which dormeto gcp keeps for a Google Cloud region).
+func newRoutersUpgrade(f *fleetFlags, deps fleetDeps) *cobra.Command {
+	return routersUpgradeCommand(f, deps, upgradeCommand{
+		short: "Upgrade routers to the version available",
+		long: "Upgrade the routers named, narrowed by the filters (--all takes neither: every router of the manager, AWS's and Google\n" +
+			"Cloud's). A router written in Terraform, up to date, newer than the version available, of unknown version or busy with\n" +
+			"an operation is skipped, and the reason printed. A Google Cloud router is upgraded when the manager says it can be\n" +
+			"(installed --with upgrades, on Dormeto's image, with the access the release needs); otherwise it is skipped with the\n" +
+			"manager's sentence, which ends with the command that upgrades it, and named, it stops the run with that sentence\n" +
+			"before anything starts (exit 1). The plan is printed, then confirmed on a terminal (--yes without one; --dry-run stops\n" +
+			"there). The upgrades run in the manager, at most --concurrency at once; Ctrl-C or --timeout stops the following, not\n" +
+			"the upgrades.",
+		all: "every router of the manager (takes no names nor filters)"})
+}
+
+// newGcpRoutersUpgrade is `dormeto gcp routers upgrade`: `dormeto aws routers upgrade`'s run on the manager's Google Cloud
+// routers alone, the manager found as `dormeto gcp connect` finds it (--profile, --env, --api-url, and --manager-region for
+// the fleet commands' --region, which dormeto gcp keeps for a Google Cloud region).
 func newGcpRoutersUpgrade(deps fleetDeps) *cobra.Command {
-	f := &fleetFlags{}
-	cmd := routersUpgradeCommand(f, deps, upgradeLong+"\n\n"+
-		"It is `dormeto aws routers upgrade`, with the same routers, plan and exit codes; the manager is found with --profile,\n"+
-		"--env, --manager-region and --api-url. The other way to upgrade a Google Cloud router is `dormeto gcp routers install`,\n"+
-		"which needs no manager and also changes the router's access.", "manager-region")
+	f := &fleetFlags{regionFlag: "manager-region"}
+	cmd := routersUpgradeCommand(f, deps, upgradeCommand{
+		short: "Upgrade Google Cloud routers to the version available, through the manager",
+		long: "Upgrade the manager's Google Cloud routers named, narrowed by the filters (--all takes neither: every Google Cloud\n" +
+			"router of the manager). An AWS router is never reached: it is not in the plan, and named, it stops the run before\n" +
+			"anything starts (exit 2), with `dormeto aws routers upgrade`, which upgrades the routers of both clouds. A router up\n" +
+			"to date, of unknown version or busy with an operation is skipped, and the reason printed. A Google Cloud router is\n" +
+			"upgraded when the manager says it can be (installed --with upgrades, on Dormeto's image, with the access the release\n" +
+			"needs); otherwise it is skipped with the manager's sentence, which ends with the command that upgrades it, and named,\n" +
+			"it stops the run with that sentence before anything starts (exit 1). The plan is printed, then confirmed on a terminal\n" +
+			"(--yes without one; --dry-run stops there). The upgrades run in the manager, at most --concurrency at once; Ctrl-C or\n" +
+			"--timeout stops the following, not the upgrades.\n\n" +
+			"The manager is found with --profile, --env, --manager-region and --api-url. The other way to upgrade a Google Cloud\n" +
+			"router is `dormeto gcp routers install`, which needs no manager and also changes the router's access.",
+		all: "every Google Cloud router of the manager (takes no names nor filters)", gcp: true})
 	cmd.SilenceUsage = true
 	fl := cmd.Flags()
 	fl.StringVar(&f.profile, "profile", "", "the AWS profile that reaches the manager (default: the SDK's)")
 	fl.StringVar(&f.region, "manager-region", "", "the manager's AWS region (default: the profile's); --region is a Google Cloud region in dormeto gcp")
 	bindManager(fl, &f.env, &f.apiURL)
-	account := fl.Lookup("account") // as aliasProject gives the manager's commands under aws
-	fl.AddFlag(&pflag.Flag{Name: "project", Usage: "an alias of --account: a Google Cloud project", Value: account.Value, DefValue: account.DefValue})
 	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
 		fmt.Fprintln(c.ErrOrStderr(), err)
 		return exitCode(2)
@@ -66,19 +80,18 @@ func newGcpRoutersUpgrade(deps fleetDeps) *cobra.Command {
 	return cmd
 }
 
-// routersUpgradeCommand is the upgrade of the manager's routers, under aws or gcp: managerRegion is the name of the flag
-// that says the manager's region there.
-func routersUpgradeCommand(f *fleetFlags, deps fleetDeps, long, managerRegion string) *cobra.Command {
+// routersUpgradeCommand is the upgrade of the manager's routers, under aws or gcp.
+func routersUpgradeCommand(f *fleetFlags, deps fleetDeps, u upgradeCommand) *cobra.Command {
 	var (
-		filters          = routerFilters{managerRegion: managerRegion}
+		filters          = routerFilters{gcp: u.gcp}
 		all, dryRun, yes bool
 		asJSON           bool
 		concurrency      int
 		timeout          time.Duration
 	)
 	cmd := &cobra.Command{
-		Use: "upgrade [<router>...]", Short: "Upgrade routers to the version available",
-		Long:          long,
+		Use: "upgrade [<router>...]", Short: u.short,
+		Long:          u.long,
 		SilenceErrors: true,
 		RunE: func(c *cobra.Command, names []string) error {
 			sel, err := filters.selection(names, all, true)
@@ -92,13 +105,13 @@ func routersUpgradeCommand(f *fleetFlags, deps fleetDeps, long, managerRegion st
 				return finish(c, err)
 			}
 			return f.run(c, deps, func(ctx context.Context, api *fleet.Client) error {
-				return runUpgrade(ctx, c, deps, api, sel, filters.tags, upgradeFlags{dryRun, yes, asJSON, concurrency, timeout})
+				return runUpgrade(ctx, c, deps, api, sel, filters.tags, upgradeFlags{dryRun, yes, asJSON, concurrency, timeout, u.gcp})
 			})
 		},
 	}
 	filters.bind(cmd)
 	fl := cmd.Flags()
-	fl.BoolVar(&all, "all", false, "every router of the manager (takes no names nor filters)")
+	fl.BoolVar(&all, "all", false, u.all)
 	fl.IntVar(&concurrency, "concurrency", 4, "how many upgrades run at once, from 1 to 20")
 	fl.DurationVar(&timeout, "timeout", 60*time.Minute, "stop following the upgrades after this long (they go on in the manager)")
 	fl.BoolVar(&dryRun, "dry-run", false, "print the plan and stop")
@@ -111,6 +124,7 @@ type upgradeFlags struct {
 	dryRun, yes, asJSON bool
 	concurrency         int
 	timeout             time.Duration
+	gcp                 bool // dormeto gcp routers upgrade: the Google Cloud routers alone
 }
 
 func runUpgrade(ctx context.Context, c *cobra.Command, deps fleetDeps, api *fleet.Client, sel fleet.Selection, tags []string, o upgradeFlags) error {
@@ -128,7 +142,26 @@ func runUpgrade(ctx context.Context, c *cobra.Command, deps fleetDeps, api *flee
 			return err
 		}
 	}
-	rows, err := sel.Select(routers.Rows, tagged)
+	// Under dormeto gcp, the Google Cloud routers alone: an AWS router is out of the selection, whatever --all or a filter
+	// matches, and one named stops the run with its own command.
+	all := routers.Rows
+	if o.gcp {
+		var google []fleet.Router
+		var others []string
+		for _, r := range all {
+			switch {
+			case r.Cloud == "gcp":
+				google = append(google, r)
+			case slices.Contains(sel.Names, r.Name):
+				others = append(others, fmt.Sprintf("%s is an AWS router: dormeto aws routers upgrade %s", r.Name, r.Name))
+			}
+		}
+		if len(others) > 0 {
+			return usagef("%s", strings.Join(others, "\n"))
+		}
+		all = google
+	}
+	rows, err := sel.Select(all, tagged)
 	if err != nil {
 		return usageError{err}
 	}

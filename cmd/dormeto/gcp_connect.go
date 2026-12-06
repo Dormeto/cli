@@ -100,6 +100,7 @@ type gcpConnectFlags struct {
 
 // gcpConnectCommand is connect or disconnect: the flags' checks (a bad one exits 2), the manager's API found, then run.
 func gcpConnectCommand(use, short, long string, f *gcpConnectFlags, deps fleetDeps, version string, run gcpConnectRun) *cobra.Command {
+	f.manager.regionFlag = "manager-region"
 	cmd := &cobra.Command{
 		Use: use, Short: short, Long: long, Args: noArgs, SilenceErrors: true, SilenceUsage: true,
 		RunE: func(c *cobra.Command, _ []string) error {

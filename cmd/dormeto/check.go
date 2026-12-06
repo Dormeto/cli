@@ -76,7 +76,7 @@ func awsCheck(ctx context.Context, f *fleetFlags, deps fleetDeps) (awscheck.Repo
 		region = cfg.Region
 	}
 	if region == "" && signingRegion(f.apiURL) == "" {
-		return awscheck.Report{}, noRegion()
+		return awscheck.Report{}, noRegion(f.regionName())
 	}
 	if region != "" {
 		cfg.Region = region // --region overrides the profile's

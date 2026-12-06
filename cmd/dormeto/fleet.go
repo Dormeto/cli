@@ -95,7 +95,13 @@ func fleetCommand(use, short string) *cobra.Command {
 }
 
 // fleetFlags say where the manager is: --profile, --region (the manager's), --env and --api-url.
-type fleetFlags struct{ profile, region, env, apiURL string }
+type fleetFlags struct {
+	profile, region, env, apiURL string
+	regionFlag                   string // the flag that says the manager's region, in the messages: region when empty, manager-region under dormeto gcp
+}
+
+// regionName is the flag that says the manager's region, as the user types it.
+func (f *fleetFlags) regionName() string { return "--" + cmp.Or(f.regionFlag, "region") }
 
 // bind adds the flags to cmd's persistent flags, its subcommands' too.
 func (f *fleetFlags) bind(cmd *cobra.Command) {
@@ -148,12 +154,12 @@ func (f *fleetFlags) connect(ctx context.Context, deps fleetDeps) (*fleet.Client
 	api := f.apiURL
 	if api == "" {
 		if region == "" {
-			return nil, noRegion()
+			return nil, noRegion(f.regionName())
 		}
 		cfg.Region = region // --region overrides the profile's
 		if api, err = deps.locator(cfg).APIURL(ctx, f.env, region); err != nil {
 			if errors.Is(err, fleet.ErrNoAPI) {
-				err = fmt.Errorf("%w (use --env, --region or --api-url)", err)
+				err = fmt.Errorf("%w (use --env, %s or --api-url)", err, f.regionName())
 			}
 			return nil, err
 		}
@@ -161,14 +167,15 @@ func (f *fleetFlags) connect(ctx context.Context, deps fleetDeps) (*fleet.Client
 	sign := signingRegion(api)
 	if sign == "" {
 		if sign = region; sign == "" {
-			return nil, noRegion()
+			return nil, noRegion(f.regionName())
 		}
 	}
 	return fleet.New(deps.http, api, sign, cfg.Credentials, deps.now), nil
 }
 
-func noRegion() error {
-	return usagef("--region: the manager's region is needed (the profile has none)")
+// noRegion says that flag, the one that names the manager's region, is needed.
+func noRegion(flag string) error {
+	return usagef("%s: the manager's region is needed (the profile has none)", flag)
 }
 
 // run connects, then calls do, interruptible: a signal ends it with 128 and its number. A flag's own checks are done by
@@ -213,13 +220,18 @@ func endDryRun(c *cobra.Command, dry *fleet.DryRun) error {
 type routerFilters struct {
 	accounts, regions, tags []string
 	name                    string
-	managerRegion           string // the flag that says the manager's region where the filters are bound: region when empty
+	gcp                     bool // bound under dormeto gcp: Google Cloud routers alone, --project, and --manager-region for the manager's region
 }
 
 func (r *routerFilters) bind(cmd *cobra.Command) {
 	f := cmd.Flags()
-	f.StringSliceVar(&r.accounts, "account", nil, "only the routers of these AWS accounts or Google Cloud projects (repeatable or comma-separated)")
-	f.StringSliceVar(&r.regions, "router-region", nil, "only the routers in these regions (--"+cmp.Or(r.managerRegion, "region")+" is the manager's)")
+	if r.gcp {
+		f.StringSliceVar(&r.accounts, "project", nil, "only the routers of these Google Cloud projects (repeatable or comma-separated)")
+		f.StringSliceVar(&r.regions, "router-region", nil, "only the routers in these regions (--manager-region is the manager's)")
+	} else {
+		f.StringSliceVar(&r.accounts, "account", nil, "only the routers of these AWS accounts or Google Cloud projects (repeatable or comma-separated)")
+		f.StringSliceVar(&r.regions, "router-region", nil, "only the routers in these regions (--region is the manager's)")
+	}
 	f.StringVar(&r.name, "name", "", "only the routers whose name matches this glob (*, ?, […])")
 	f.StringArrayVar(&r.tags, "tag", nil, "only the routers that serve a workload with this Dormeto tag, key=value (repeatable: all must match)")
 }

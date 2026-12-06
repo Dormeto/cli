@@ -860,9 +860,12 @@ Upgrades the routers named, narrowed by the filters, to the version available. W
 required (exit 2); `--all` takes neither names nor filters and selects every router of the manager, AWS's and Google
 Cloud's. An unknown name exits 2.
 
-`dormeto gcp routers upgrade` is the same command under `dormeto gcp`: the same routers (those of the manager, of both
-clouds, `--all` included), plan, flags, output and exit codes. Only the manager's region differs: `--manager-region`
-there, since `--region` is a Google Cloud region in `dormeto gcp`; `--profile`, `--env` and `--api-url` are the same.
+`dormeto gcp routers upgrade` is the same command under `dormeto gcp`, for the manager's Google Cloud routers only: the
+same plan, output and exit codes, but its `--all` and its filters never reach an AWS router, which is neither upgraded
+nor listed as skipped. An AWS router named there stops the command before anything starts (exit 2): `<router> is an AWS
+router: dormeto aws routers upgrade <router>`. Its flags are the same but two: the manager's region is
+`--manager-region`, since `--region` is a Google Cloud region in `dormeto gcp` (`--profile`, `--env` and `--api-url`
+are the same), and the filter by project is `--project` alone (no `--account`).
 
 It prints the plan: each router to upgrade, from → to, then the routers skipped and why. A router is skipped when it is:
 
@@ -1919,8 +1922,9 @@ dormeto gcp routers uninstall --project my-project --region europe-west1
   `version`. Without `--region` it shows every router of the project. Exit 1 when something differs from
   the record, such as `DMT_IP_LISTS` or `DMT_CUSTOM_PAGES` on a service after an interrupted run.
 - **`gcp routers upgrade [<router>...] [--all] --env <env>`** upgrades routers through the manager: it is [`dormeto aws
-  routers upgrade`](#routers-upgrade) under `dormeto gcp`, with its routers, plan, flags and exit codes, the manager's
-  region given as `--manager-region`. The manager upgrades a Google Cloud router that allows it ([`--with
+  routers upgrade`](#routers-upgrade) under `dormeto gcp`, with its plan and exit codes, for the manager's Google Cloud
+  routers only: `--all` and the filters never reach an AWS router, and one named stops the command (exit 2) with
+  `dormeto aws routers upgrade <router>`. The manager's region is `--manager-region`. The manager upgrades a Google Cloud router that allows it ([`--with
   upgrades`](#optional-access-upgrades-from-the-manager)); for another it says why and which command. The other way is
   `gcp routers install`, which needs no manager and also changes the access.
 - **`gcp routers uninstall`** removes exactly what install added, in reverse order, from the record. It refuses while
@@ -2191,7 +2195,7 @@ dormeto gcp routers install --project my-project --region europe-west1 --with up
   object.
 - It needs a router that has the `upgrade` action, router 0.45.0: an older router holds the grants and uses none.
 - The upgrade itself is the manager's: its dashboard, or [`dormeto gcp routers upgrade`](#routers-upgrade) (`dormeto aws
-  routers upgrade` is the same command). A release that changes the router's access is not upgraded that way: the
+  routers upgrade` upgrades it too, with the AWS routers). A release that changes the router's access is not upgraded that way: the
   manager says so with the `gcp routers install` command, which upgrades the router and changes its access.
 
 ### IP lists on Google Cloud
