@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -76,6 +77,55 @@ func TestGcpRoutersUpgradeNeverReachesAnAWSRouter(t *testing.T) {
 	r := gcpUpgradeRan(t, api, nil, "gcp", "routers", "upgrade", "--all", "--dry-run")
 	if !strings.Contains(r.stdout, "1 router to upgrade to 0.45.0") || !strings.Contains(r.stdout, "3 skipped") {
 		t.Errorf("stdout %q", r.stdout)
+	}
+}
+
+// Nor does it reach one by a tag its workloads carry, a row whose cloud is not exactly gcp, or an AWS row that carries a
+// verdict; --json lists no such router either.
+func TestGcpRoutersUpgradeReachesOnlyRowsWhoseCloudIsGcp(t *testing.T) {
+	only := []string{`{"router":"dmtr-can-europe-west1","type":"upgrade-router"}`}
+	for _, c := range []struct {
+		args   []string
+		posted []string
+	}{
+		{[]string{"--tag", "team=payments", "--yes"}, nil}, // only prod-eu, an AWS router, serves it
+		{[]string{"--all", "--yes", "--concurrency", "1"}, only},
+		{[]string{"--name", "*", "--yes"}, only},
+		{[]string{"--project", "odd", "--yes"}, nil},
+		{[]string{"--project", "1", "--yes"}, nil},
+		{[]string{"--all", "--yes", "--json"}, only},
+		{[]string{"--all", "--dry-run", "--json"}, nil},
+	} {
+		api := &fakeAPI{routers: oddUpgradeRouters}
+		r := gcpUpgradeRan(t, api, nil, append([]string{"gcp", "routers", "upgrade"}, c.args...)...)
+		if r.exit != 0 || !slices.Equal(api.posted, c.posted) {
+			t.Errorf("%v: exit %d, posted %v\n%s%s", c.args, r.exit, api.posted, r.stdout, r.stderr)
+		}
+		for _, name := range []string{"prod-eu", "forged", "dmtr-odd-europe-west1"} {
+			if strings.Contains(r.stdout+r.stderr, name) {
+				t.Errorf("%v: %s is in the output\n%s%s", c.args, name, r.stdout, r.stderr)
+			}
+		}
+	}
+	api := &fakeAPI{routers: oddUpgradeRouters}
+	r := gcpUpgradeRan(t, api, nil, "gcp", "routers", "upgrade", "--all", "--yes", "--json")
+	var got struct {
+		Upgraded []struct{ Router string }
+		Skipped  []struct{ Router string }
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &got); err != nil || len(got.Upgraded) != 1 || got.Upgraded[0].Router != "dmtr-can-europe-west1" || len(got.Skipped) != 0 {
+		t.Errorf("%v: %+v\n%s", err, got, r.stdout)
+	}
+	// named, each stops the run with what it is
+	for name, want := range map[string]string{
+		"forged":                "forged is an AWS router: dormeto aws routers upgrade forged\n",
+		"dmtr-odd-europe-west1": "dmtr-odd-europe-west1 is not a Google Cloud router: its cloud is one this CLI does not know (\"GCP\")\n",
+	} {
+		api := &fakeAPI{routers: oddUpgradeRouters}
+		r := gcpUpgradeRan(t, api, nil, "gcp", "routers", "upgrade", name, "dmtr-can-europe-west1", "--yes")
+		if r.exit != 2 || len(api.posted) != 0 || r.stdout != "" || r.stderr != want {
+			t.Errorf("%s: exit %d, posted %v, stdout %q, stderr %q", name, r.exit, api.posted, r.stdout, r.stderr)
+		}
 	}
 }
 
@@ -224,7 +274,8 @@ func TestHelpOfTheTwoWaysToUpgradeAGoogleCloudRouterNameEachOther(t *testing.T) 
 		t.Errorf("aws routers upgrade's help does not say --all takes every router of the manager:\n%s", aws)
 	}
 	for _, want := range []string{"Upgrade the manager's Google Cloud routers",
-		"every Google Cloud router of the manager (takes no names nor filters)", "An AWS router is never reached", "`dormeto aws routers upgrade`"} {
+		"every Google Cloud router of the manager (takes no names nor filters)", "An AWS router is never reached", "`dormeto aws routers upgrade`",
+		"A router up to date, newer than the version available, of unknown version or busy with an operation is skipped"} {
 		if !strings.Contains(upgrade, want) {
 			t.Errorf("gcp routers upgrade's help lacks %q:\n%s", want, upgrade)
 		}

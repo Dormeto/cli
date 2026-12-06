@@ -370,6 +370,35 @@ func TestUpgradeStartFailingWith5xxOrTransportErrorMayHaveStarted(t *testing.T) 
 	}
 }
 
+// The manager's router_error is its answer when a router did not answer its question, asked before the operation is
+// created: nothing started. Any other 5xx of the manager may follow the creation.
+func TestUpgradeStartFailingWithTheManagersRouterErrorDidNotStart(t *testing.T) {
+	ops := &fakeOps{polls: 1, refuse: map[string]error{"a": &APIError{Status: 502, Code: "router_error", Message: "no answer within 20000 ms"}}}
+	res := Upgrade(t.Context(), ops, planOf("a"), options(&clock{}, 1, new([]Event)))
+	if a := res.Upgraded[0]; a.Status != "failed" || a.Error != "no answer within 20000 ms" || res.Unfinished() != 0 {
+		t.Errorf("%+v", a)
+	}
+	ops = &fakeOps{polls: 1, refuse: map[string]error{"a": &APIError{Status: 500, Code: "internal", Message: "internal error"}}}
+	res = Upgrade(t.Context(), ops, planOf("a"), options(&clock{}, 1, new([]Event)))
+	if a := res.Upgraded[0]; a.Status != "unknown" || !strings.Contains(a.Error, "the manager may have started it") {
+		t.Errorf("%+v", a)
+	}
+}
+
+// A router whose cloud is neither absent, aws nor gcp is never upgraded, whatever its version or its verdict says; an
+// absent cloud is AWS's (a manager before Google Cloud).
+func TestPlanUpgradeSkipsARouterOfAnUnknownCloud(t *testing.T) {
+	p := PlanUpgrade([]Router{
+		{Name: "odd", Cloud: "GCP", Version: "0.29.0", Upgrade: &RouterUpgrade{Possible: true, To: "0.30.0"}},
+		{Name: "azure", Cloud: "azure", Version: "0.29.0"},
+		{Name: "bare", Version: "0.29.0"}, {Name: "aws", Cloud: "aws", Version: "0.29.0"},
+	}, "0.30.0")
+	if len(p.Upgrade) != 2 || p.Upgrade[0].Router != "bare" || p.Upgrade[1].Router != "aws" || len(p.Skipped) != 2 ||
+		p.Skipped[0] != (Skip{"odd", `its cloud is one this CLI does not know ("GCP")`}) || p.Skipped[1] != (Skip{"azure", `its cloud is one this CLI does not know ("azure")`}) {
+		t.Errorf("%+v", p)
+	}
+}
+
 func TestUpgradeStartRefusedWith4xxDidNotStart(t *testing.T) {
 	for _, status := range []int{403, 404, 409} {
 		ops := &fakeOps{polls: 1, refuse: map[string]error{"a": &APIError{Status: status, Message: "no"}}}

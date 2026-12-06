@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +41,13 @@ func (f *fakeAPI) operations(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	f.posted = append(f.posted, string(body))
 	f.mu.Unlock()
+	if answer := f.startAnswer[req.Router]; answer != "" {
+		status, body, _ := strings.Cut(answer, " ")
+		code, _ := strconv.Atoi(status)
+		w.WriteHeader(code)
+		io.WriteString(w, body)
+		return
+	}
 	if msg := f.startErr[req.Router]; msg != "" {
 		w.WriteHeader(409)
 		fmt.Fprintf(w, `{"error":"conflict","message":%q,"operationId":"op-x"}`, msg)
@@ -341,15 +349,64 @@ func TestUpgradeOfNamedGoogleCloudRoutersUpToDateOrPossible(t *testing.T) {
 	}
 }
 
-// The manager's refusal of a start (409 conflict, its sentence) is the upgrade's failure: the verdict changed since
-// the routers were read.
+// The manager's refusal of a Google Cloud router's start is its verdict's 409, {error: conflict, message: <sentence>}, with
+// no operation: the verdict changed since the routers were read. It is the upgrade's failure, printed as the sentence alone.
 func TestUpgradeOfAGoogleCloudRouterRefusedAtTheStartFailsWithTheManagersSentence(t *testing.T) {
-	api := &fakeAPI{routers: verdictUpgradeRouters, startErr: map[string]string{"dmtr-can-europe-west1": notGrantedText}}
+	body, _ := json.Marshal(map[string]string{"error": "conflict", "message": notGrantedText})
+	api := &fakeAPI{routers: verdictUpgradeRouters, startAnswer: map[string]string{"dmtr-can-europe-west1": "409 " + string(body)}}
 	r := runFleet(t, api, "eu-west-1", "routers", "upgrade", "dmtr-can-europe-west1", "--yes")
-	if r.exit != 1 || !strings.Contains(r.stdout, "✗ dmtr-can-europe-west1: "+notGrantedText) {
+	want := "1 router to upgrade to 0.45.0\n  dmtr-can-europe-west1  0.44.0 → 0.45.0\n✗ dmtr-can-europe-west1: " + notGrantedText + "\n"
+	if r.exit != 1 || r.stdout != want || r.stderr != "1 failed\n" {
 		t.Errorf("exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
 	}
 }
+
+// A router that does not answer the manager's question before the operation exists: the manager's 502 router_error. Nothing
+// was started, so it is a failure with the manager's message, not an upgrade that may run. The manager's 500 internal can
+// follow the operation's creation: that one may have started.
+func TestUpgradeStartTheRouterDidNotAnswerIsAFailureNotAStartThatMayRun(t *testing.T) {
+	api := &fakeAPI{routers: verdictUpgradeRouters, startAnswer: map[string]string{"dmtr-can-europe-west1": `502 {"error":"router_error","message":"no answer within 20000 ms"}`}}
+	r := runFleet(t, api, "eu-west-1", "routers", "upgrade", "dmtr-can-europe-west1", "--yes")
+	if r.exit != 1 || !strings.HasSuffix(r.stdout, "✗ dmtr-can-europe-west1: no answer within 20000 ms\n") || r.stderr != "1 failed\n" {
+		t.Errorf("router_error: exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
+	}
+	api = &fakeAPI{routers: verdictUpgradeRouters, startAnswer: map[string]string{"dmtr-can-europe-west1": `500 {"error":"internal","message":"internal error"}`}}
+	r = runFleet(t, api, "eu-west-1", "routers", "upgrade", "dmtr-can-europe-west1", "--yes")
+	if r.exit != 1 || !strings.Contains(r.stdout, "✗ dmtr-can-europe-west1: the manager may have started it, check its Operations view (internal error)") || !strings.Contains(r.stderr, "1 unknown") {
+		t.Errorf("internal: exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
+	}
+}
+
+// A row whose cloud this CLI does not know (neither aws, gcp nor absent) is never upgraded: skipped, with its cloud. An AWS
+// row carrying a verdict is planned from its version alone.
+func TestUpgradeSkipsARouterOfAnUnknownCloudAndIgnoresAnAWSRowsVerdict(t *testing.T) {
+	api := &fakeAPI{routers: oddUpgradeRouters}
+	r := runFleet(t, api, "eu-west-1", "routers", "upgrade", "--all", "--yes", "--concurrency", "1")
+	t.Logf("\n%s", r.stdout)
+	if r.exit != 0 || len(api.posted) != 2 || api.posted[0] != `{"router":"prod-eu","type":"upgrade-router"}` || api.posted[1] != `{"router":"dmtr-can-europe-west1","type":"upgrade-router"}` {
+		t.Fatalf("exit %d, posted %v, stderr %q", r.exit, api.posted, r.stderr)
+	}
+	flat := strings.Join(strings.Fields(r.stdout), " ")
+	for _, want := range []string{`dmtr-odd-europe-west1 its cloud is one this CLI does not know ("GCP")`, "forged up to date", "prod-eu 0.44.0 → 0.45.0"} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("stdout lacks %q", want)
+		}
+	}
+	api = &fakeAPI{routers: oddUpgradeRouters}
+	r = runFleet(t, api, "eu-west-1", "routers", "upgrade", "dmtr-odd-europe-west1", "forged", "--yes")
+	if r.exit != 0 || len(api.posted) != 0 || !strings.Contains(r.stdout, "nothing to upgrade") {
+		t.Errorf("named: exit %d, posted %v, stdout %q, stderr %q", r.exit, api.posted, r.stdout, r.stderr)
+	}
+}
+
+// A fleet with what `dormeto gcp routers upgrade` must not reach: an AWS router to upgrade that serves the tag team=payments
+// (prod-eu), an AWS row up to date that carries a forged verdict, and a row whose cloud is in another casing.
+const oddUpgradeRouters = `{"routers":[
+ {"name":"prod-eu","cloud":"aws","region":"eu-west-1","account":"1","source":"manager","version":"0.44.0"},
+ {"name":"forged","cloud":"aws","region":"eu-west-1","account":"1","source":"manager","version":"0.45.0","upgrade":{"possible":true,"to":"9.9.9"}},
+ {"name":"dmtr-odd-europe-west1","cloud":"GCP","region":"europe-west1","account":"odd","source":"cli","version":"0.44.0","upgrade":{"possible":true,"to":"0.45.0"}},
+ {"name":"dmtr-can-europe-west1","cloud":"gcp","region":"europe-west1","account":"can","source":"cli","version":"0.44.0","upgrade":{"possible":true,"to":"0.45.0"}}
+],"available":{"version":"0.45.0"}}`
 
 // The AWS routers of --all are planned and started as they were before the verdicts, whatever the Google Cloud rows say.
 func TestUpgradeAllStartsTheSameAWSRoutersWithOrWithoutVerdicts(t *testing.T) {

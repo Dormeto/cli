@@ -42,7 +42,7 @@ type Plan struct {
 	Skipped   []Skip
 }
 
-// PlanUpgrade decides for each router, in order: written in Terraform, an operation running, its version unknown,
+// PlanUpgrade decides for each router, in order: of a cloud this CLI does not know, written in Terraform, an operation running, its version unknown,
 // up to date, newer than the version available (a pre-release is below its release), else upgraded. A Google Cloud router
 // is not decided here: the plan reads the manager's verdict (its row's `upgrade`), upgraded when possible, else skipped as
 // up to date or with the manager's sentence; one without a verdict (the router did not answer, or a manager before the
@@ -52,6 +52,8 @@ func PlanUpgrade(rs []Router, available string) Plan {
 	skip := func(r Router, reason string) { p.Skipped = append(p.Skipped, Skip{r.Name, reason}) }
 	for _, r := range rs {
 		switch {
+		case r.UnknownCloud():
+			skip(r, fmt.Sprintf("its cloud is one this CLI does not know (%q)", r.Cloud))
 		case r.Source == "terraform":
 			skip(r, "written in Terraform (upgraded with its Terraform)")
 		case r.Operation != nil:
@@ -76,6 +78,10 @@ func PlanUpgrade(rs []Router, available string) Plan {
 	}
 	return p
 }
+
+// UnknownCloud tells whether the router's cloud is one this CLI does not know: neither aws, gcp nor absent (a manager
+// before Google Cloud, whose routers are AWS's). Such a router is never upgraded.
+func (r Router) UnknownCloud() bool { return r.Cloud != "" && r.Cloud != "aws" && r.Cloud != "gcp" }
 
 // verdict is the manager's verdict on upgrading the router, read for a Google Cloud router only; nil when it has none.
 func (r Router) verdict() *RouterUpgrade {
@@ -317,7 +323,7 @@ func follow(ctx context.Context, api Operations, st Step, o UpgradeOptions, repo
 		if ctx.Err() != nil { // cut short in the call: the manager may or may not have started it
 			return ended("unknown", "interrupted while starting: "+startUnknown(err))
 		}
-		if MayHaveStarted(err) {
+		if MayHaveStarted(err) && !routerDidNotAnswer(err) {
 			return ended("unknown", startUnknown(err))
 		}
 		return ended("failed", err.Error())
@@ -344,6 +350,15 @@ func follow(ctx context.Context, api Operations, st Step, o UpgradeOptions, repo
 		return ended("failed", failure(op))
 	}
 	return ended("unknown", fmt.Sprintf("the operation is %q", op.Status))
+}
+
+// routerDidNotAnswer tells whether a start failed with the manager's own router_error: a router did not answer what the
+// manager asks it before it creates the operation (a Google Cloud router's upgrade verdict). The manager's API makes that
+// error only of a router's call, and its POST /operations calls a router only before the creation, so nothing started. Its
+// other 5xx (internal) can follow the creation, its audit entry failing: those may have started.
+func routerDidNotAnswer(err error) bool {
+	var ae *APIError
+	return errors.As(err, &ae) && ae.Code == "router_error"
 }
 
 // failure is the operation's failed step and its detail.

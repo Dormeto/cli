@@ -869,6 +869,7 @@ are the same), and the filter by project is `--project` alone (no `--account`).
 
 It prints the plan: each router to upgrade, from → to, then the routers skipped and why. A router is skipped when it is:
 
+- of a cloud this CLI does not know (a row whose `cloud` is neither `aws`, `gcp` nor absent: update the CLI);
 - written in Terraform (upgraded with its Terraform);
 - up to date;
 - newer than the version available;
@@ -894,7 +895,10 @@ is [`dormeto gcp routers install`](#google-cloud), which needs no manager and al
 The plan is confirmed on a terminal. Without one, `--yes` is required (exit 2 after the plan). A declined confirmation
 starts nothing and exits 0. `--dry-run` prints the plan and stops. Then one `upgrade-router` operation per router is
 started in the manager, at most `--concurrency` at once, and followed every five seconds; each result is printed as it
-ends (the version change and the duration, or the step that failed, its detail and the operation's id).
+ends (the version change and the duration, or the step that failed, its detail and the operation's id). A start the
+manager refuses because the router did not answer it (its `router_error`, asked before the operation exists) is a
+failure with the manager's message; another server error at the start is reported as an upgrade the manager may have
+started.
 
 - `--concurrency <n>`: how many upgrades run at once, from 1 to 20 (4 by default).
 - `--timeout <duration>`: stop following the upgrades after this long (60m by default). Ctrl-C does the same: the

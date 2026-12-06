@@ -59,12 +59,12 @@ func newGcpRoutersUpgrade(deps fleetDeps) *cobra.Command {
 		long: "Upgrade the manager's Google Cloud routers named, narrowed by the filters (--all takes neither: every Google Cloud\n" +
 			"router of the manager). An AWS router is never reached: it is not in the plan, and named, it stops the run before\n" +
 			"anything starts (exit 2), with `dormeto aws routers upgrade`, which upgrades the routers of both clouds. A router up\n" +
-			"to date, of unknown version or busy with an operation is skipped, and the reason printed. A Google Cloud router is\n" +
-			"upgraded when the manager says it can be (installed --with upgrades, on Dormeto's image, with the access the release\n" +
-			"needs); otherwise it is skipped with the manager's sentence, which ends with the command that upgrades it, and named,\n" +
-			"it stops the run with that sentence before anything starts (exit 1). The plan is printed, then confirmed on a terminal\n" +
-			"(--yes without one; --dry-run stops there). The upgrades run in the manager, at most --concurrency at once; Ctrl-C or\n" +
-			"--timeout stops the following, not the upgrades.\n\n" +
+			"to date, newer than the version available, of unknown version or busy with an operation is skipped, and the reason\n" +
+			"printed. A Google Cloud router is upgraded when the manager says it can be (installed --with upgrades, on Dormeto's\n" +
+			"image, with the access the release needs); otherwise it is skipped with the manager's sentence, which ends with the\n" +
+			"command that upgrades it, and named, it stops the run with that sentence before anything starts (exit 1). The plan is\n" +
+			"printed, then confirmed on a terminal (--yes without one; --dry-run stops there). The upgrades run in the manager, at\n" +
+			"most --concurrency at once; Ctrl-C or --timeout stops the following, not the upgrades.\n\n" +
 			"The manager is found with --profile, --env, --manager-region and --api-url. The other way to upgrade a Google Cloud\n" +
 			"router is `dormeto gcp routers install`, which needs no manager and also changes the router's access.",
 		all: "every Google Cloud router of the manager (takes no names nor filters)", gcp: true})
@@ -152,7 +152,10 @@ func runUpgrade(ctx context.Context, c *cobra.Command, deps fleetDeps, api *flee
 			switch {
 			case r.Cloud == "gcp":
 				google = append(google, r)
-			case slices.Contains(sel.Names, r.Name):
+			case !slices.Contains(sel.Names, r.Name):
+			case r.UnknownCloud():
+				others = append(others, fmt.Sprintf("%s is not a Google Cloud router: its cloud is one this CLI does not know (%q)", r.Name, r.Cloud))
+			default:
 				others = append(others, fmt.Sprintf("%s is an AWS router: dormeto aws routers upgrade %s", r.Name, r.Name))
 			}
 		}
