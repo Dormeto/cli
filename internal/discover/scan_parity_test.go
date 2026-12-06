@@ -255,3 +255,58 @@ func TestTheStandaloneScanWithoutItsIdleShareReadsNoneAndGivesTheSameCandidates(
 		parity.Equal(t, w, g)
 	}
 }
+
+// throttledCW fails every read of the request counts, as AWS throttles.
+type throttledCW struct{}
+
+func (throttledCW) GetMetricData(context.Context, GetMetricDataInput) (GetMetricDataOutput, error) {
+	return GetMetricDataOutput{}, &smithy.GenericAPIError{Code: "ThrottlingException", Message: "Rate exceeded"}
+}
+
+// B9, until the manager exports its own case (CloudWatch failing for the request counts): the shared case of the idle
+// hours with CloudWatch failing gives the case's candidates and clusters all the same, their idleHours7d and requests7d
+// null, as the manager's scan without stored shares (discovery test/scan.test.ts), and says the failure.
+func TestTheSharedIdleHoursCaseWithCloudWatchFailingGivesTheSameCandidatesWithoutIdleData(t *testing.T) {
+	c := parity.Load(t, "scan").Cases[1]
+	var in struct {
+		Where   Where           `json:"where"`
+		Now     time.Time       `json:"now"`
+		Ports   []string        `json:"ports"`
+		Answers json.RawMessage `json:"answers"`
+	}
+	if err := json.Unmarshal(c.Input, &in); err != nil || !strings.HasPrefix(c.Name, "scanRegion: the idle hours of the last 7 days") {
+		t.Fatalf("%s: %v", c.Name, err)
+	}
+	ports := recordedScanPorts(t, in.Ports, in.Answers, "")
+	ports.CloudWatch = throttledCW{}
+	res, err := ScanRegion(context.Background(), ports, in.Where, in.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want struct {
+		Rules    []map[string]any `json:"rules"`
+		Clusters json.RawMessage  `json:"clusters"`
+	}
+	if err := json.Unmarshal(c.Output, &want); err != nil {
+		t.Fatal(err)
+	}
+	read := 0
+	for _, rule := range want.Rules {
+		if rule["idleHours7d"] != nil {
+			read++
+		}
+		rule["idleHours7d"], rule["requests7d"] = nil, nil
+	}
+	if read != 5 {
+		t.Fatalf("the case has %d candidates with idle hours, want 5", read)
+	}
+	w, _ := json.Marshal(want)
+	g, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parity.Equal(t, w, g)
+	if len(res.IdleFailed) != 1 || len(res.IdleFailed[0].IDs) != 5 || res.IdleFailed[0].Error != "ThrottlingException: Rate exceeded" {
+		t.Errorf("failures said: %+v", res.IdleFailed)
+	}
+}

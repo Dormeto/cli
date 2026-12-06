@@ -53,7 +53,8 @@ type fake struct {
 	mu         sync.Mutex
 	rules      []ScannedRule
 	clusters   []kubernetes.Cluster
-	desired    int // the Auto Scaling group's desired capacity
+	idleFailed []FailedRead // the batches of target groups the scan's CloudWatch failed for
+	desired    int          // the Auto Scaling group's desired capacity
 	ecsDesired int
 	// instance: type, state and security groups of an instance.
 	instance  func(id string) (typ, state string, groups []string)
@@ -82,7 +83,7 @@ func newFake(rules ...ScannedRule) *fake {
 func (f *fake) ports() RegionPorts {
 	p := RegionPorts{
 		Scan: func(context.Context) (ScanResult, error) {
-			return ScanResult{Rules: f.rules, Clusters: f.clusters}, nil
+			return ScanResult{Rules: f.rules, Clusters: f.clusters, IdleFailed: f.idleFailed}, nil
 		},
 		AutoScaling: f, ELBv2: f, EC2: f,
 		Stopped: stopped.Ports{EC2: f, ECS: f, KubernetesOf: f.k8s},
@@ -672,6 +673,45 @@ func TestItListsTheClustersTheProfileCannotReadWithTheReason(t *testing.T) {
 	f.clusters = []kubernetes.Cluster{{Name: "eks-ok"}, {Name: "eks-prod", Reason: reason}}
 	found := discoverNow(t, f)
 	same(t, "clusters", found.Clusters, fmt.Sprintf(`[{"name":"eks-prod","reason":%q}]`, reason))
+}
+
+// B9: the scan of a region whose CloudWatch fails gives its candidates without idle data; the region is discovered.
+func TestARegionWhoseScanCouldNotReadTheRequestCountsIsDiscoveredAllTheSameAndSaysWhatWasNotRead(t *testing.T) {
+	f := newFake(wl("shop"), wl("api"))
+	f.idleFailed = []FailedRead{{IDs: []string{tgOf("shop"), tgOf("api")}, Error: "AccessDenied: not authorized to perform: cloudwatch:GetMetricData"}}
+	found := discoverNow(t, f)
+	if len(found.Workloads) != 2 || found.Error != "" {
+		t.Fatalf("%d workloads, error %q", len(found.Workloads), found.Error)
+	}
+	if want := []string{"the 7-day request counts of 2 target groups could not be read: AccessDenied: not authorized to perform: cloudwatch:GetMetricData"}; !reflect.DeepEqual(found.Unread, want) {
+		t.Errorf("unread %q", found.Unread)
+	}
+	// Each batch CloudWatch failed for is said, one target group in the singular.
+	f.idleFailed = []FailedRead{{IDs: []string{tgOf("shop")}, Error: "ThrottlingException: Rate exceeded"}, {IDs: []string{tgOf("api")}, Error: "InternalServiceFault: again"}}
+	if want := []string{"the 7-day request counts of 1 target group could not be read: ThrottlingException: Rate exceeded", "the 7-day request counts of 1 target group could not be read: InternalServiceFault: again"}; !reflect.DeepEqual(discoverNow(t, f).Unread, want) {
+		t.Errorf("unread %q", discoverNow(t, f).Unread)
+	}
+}
+
+func TestWhatARegionsScanCouldNotReadIsKeptWithTheRegionAndLeftOutOfItsFileWhenThereIsNone(t *testing.T) {
+	read := discoverNow(t, newFake(wl("shop")))
+	if read.Unread != nil || strings.Contains(asJSON(t, read), "unread") {
+		t.Errorf("a region read whole says %q: %s", read.Unread, asJSON(t, read))
+	}
+	f := newFake(wl("shop"))
+	f.idleFailed = []FailedRead{{IDs: []string{tgOf("shop")}, Error: "ThrottlingException: Rate exceeded"}}
+	found := discoverNow(t, f)
+	var m map[string]any
+	if err := json.Unmarshal([]byte(asJSON(t, found)), &m); err != nil {
+		t.Fatal(err)
+	}
+	if want := []any{"the 7-day request counts of 1 target group could not be read: ThrottlingException: Rate exceeded"}; !reflect.DeepEqual(m["unread"], want) {
+		t.Errorf("the file's unread: %v", m["unread"])
+	}
+	var kept RegionDiscovery
+	if err := json.Unmarshal([]byte(asJSON(t, found)), &kept); err != nil || !reflect.DeepEqual(kept.Unread, found.Unread) {
+		t.Errorf("read back %q, %v", kept.Unread, err)
+	}
 }
 
 func vsg(id, status string) stopped.VpcSecurityGroup {

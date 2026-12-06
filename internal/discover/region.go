@@ -90,6 +90,9 @@ type RegionDiscovery struct {
 	Error          string
 	Databases      []Database
 	DatabasesError string
+	// Unread is what the region's scan could not read though the region is discovered, a sentence each: the target
+	// groups' request counts of the last 7 days when CloudWatch fails. Nil: nothing.
+	Unread []string
 }
 
 type regionJSON struct {
@@ -101,13 +104,15 @@ type regionJSON struct {
 	Error          string              `json:"error,omitempty"`
 	Databases      *[]Database         `json:"databases,omitempty"`
 	DatabasesError string              `json:"databasesError,omitempty"`
+	Unread         []string            `json:"unread,omitempty"`
 }
 
 // MarshalJSON writes Node's shape: workloads and ineligible always arrays,
 // clusters, error and databasesError only when there are some, databases when
-// they were read (an empty array included).
+// they were read (an empty array included); and unread (Go only) when the scan
+// could not read something.
 func (r RegionDiscovery) MarshalJSON() ([]byte, error) {
-	j := regionJSON{Account: r.Account, Region: r.Region, Workloads: r.Workloads, Ineligible: r.Ineligible, Clusters: r.Clusters, Error: r.Error, DatabasesError: r.DatabasesError}
+	j := regionJSON{Account: r.Account, Region: r.Region, Workloads: r.Workloads, Ineligible: r.Ineligible, Clusters: r.Clusters, Error: r.Error, DatabasesError: r.DatabasesError, Unread: r.Unread}
 	if j.Workloads == nil {
 		j.Workloads = []Workload{}
 	}
@@ -126,7 +131,7 @@ func (r *RegionDiscovery) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &j); err != nil {
 		return err
 	}
-	*r = RegionDiscovery{Account: j.Account, Region: j.Region, Workloads: j.Workloads, Ineligible: j.Ineligible, Clusters: j.Clusters, Error: j.Error, DatabasesError: j.DatabasesError}
+	*r = RegionDiscovery{Account: j.Account, Region: j.Region, Workloads: j.Workloads, Ineligible: j.Ineligible, Clusters: j.Clusters, Error: j.Error, DatabasesError: j.DatabasesError, Unread: j.Unread}
 	if j.Databases != nil {
 		r.Databases = *j.Databases
 	}
@@ -573,7 +578,8 @@ func describeRule(ctx context.Context, ports RegionPorts, rule ScannedRule, wher
 // Region discovers one account and region: the scan, the workloads described
 // eight at a time in the scan's order, the clusters unreadable and the
 // companion databases. A scan that fails (or a rule whose waker cannot be read)
-// fails the region.
+// fails the region; a scan whose CloudWatch failed for the target groups'
+// request counts does not: the region says it (Unread).
 func Region(ctx context.Context, ports RegionPorts, where Where) (RegionDiscovery, error) {
 	found, _, err := RegionWith(ctx, ports, where, false)
 	return found, err
@@ -638,6 +644,15 @@ func regionOf(ctx context.Context, ports RegionPorts, where Where, scan ScanResu
 		if c.Reason != "" {
 			found.Clusters = append(found.Clusters, UnreadableCluster{Name: c.Name, Reason: c.Reason})
 		}
+	}
+	// The scan's request counts (its candidates' idle hours) are not the estimate's: phase 2 reads each workload's
+	// requests over its own days, and says the ones it cannot read. What the scan could not read is said all the same.
+	for _, f := range scan.IdleFailed {
+		plural := "s"
+		if len(f.IDs) == 1 {
+			plural = ""
+		}
+		found.Unread = append(found.Unread, fmt.Sprintf("the 7-day request counts of %d target group%s could not be read: %s", len(f.IDs), plural, f.Error))
 	}
 	found.Databases, found.DatabasesError = databasesOf(ctx, ports, unique(groups))
 	// A done context (Ctrl-C) leaves partial answers (a databases error, unknown

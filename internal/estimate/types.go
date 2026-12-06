@@ -221,6 +221,14 @@ type UnreadableCluster struct {
 	Reason  string `json:"reason"`
 }
 
+// ScanUnread is what the scan of a region could not read though the region is estimated, in the scan's words: its target
+// groups' request counts of the last 7 days when CloudWatch fails (the estimate reads each workload's requests apart).
+type ScanUnread struct {
+	Account string `json:"account"`
+	Region  string `json:"region"`
+	Reason  string `json:"reason"`
+}
+
 // Period is the period of the requests read (Go only, the user, 2026-10-14): its days (--days) and its dates, the
 // reads' earliest start and latest end (a region kept from earlier the same day starts earlier); no read, the days
 // before the run.
@@ -262,7 +270,9 @@ type Estimate struct {
 	FailedRegions    []FailedRegion         `json:"failedRegions"`
 	// The EKS clusters the profile cannot read (R10.5): their workloads are not estimated.
 	UnreadableClusters []UnreadableCluster `json:"unreadableClusters"`
-	Assumptions        []string            `json:"assumptions"`
+	// What the regions' scans could not read though the regions are estimated (Go only; absent when none).
+	ScanUnread  []ScanUnread `json:"scanUnread,omitempty"`
+	Assumptions []string     `json:"assumptions"`
 	// The standalone resources (--standalone on; absent when off).
 	Standalone *StandaloneEstimate `json:"standalone,omitempty"`
 }

@@ -142,6 +142,15 @@ func Summary(e estimate.Estimate) []string {
 	if len(e.Unreachable) > 0 {
 		lines = append(lines, fmt.Sprintf("Not reached: %s (see the report for how to include them)", n(len(e.Unreachable), "account")))
 	}
+	if len(e.ScanUnread) > 0 {
+		var unread []string
+		for _, u := range e.ScanUnread {
+			if where := u.Account + "/" + u.Region; !slices.Contains(unread, where) {
+				unread = append(unread, where)
+			}
+		}
+		lines = append(lines, "Not read by discovery: "+strings.Join(unread, ", ")+" (see the report)")
+	}
 	if len(e.FailedRegions) > 0 {
 		failed := make([]string, len(e.FailedRegions))
 		for i, r := range e.FailedRegions {

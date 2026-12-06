@@ -239,6 +239,14 @@ func Markdown(e estimate.Estimate) string {
 		}
 		out = append(out, "")
 	}
+	if len(e.ScanUnread) > 0 {
+		out = append(out, "## Not read by discovery", "",
+			"These regions are estimated all the same: each workload's requests are read apart, and a workload whose requests could not be read is left out, with why.", "")
+		for _, u := range e.ScanUnread {
+			out = append(out, fmt.Sprintf("- %s %s: %s", u.Account, u.Region, u.Reason))
+		}
+		out = append(out, "")
+	}
 	out = append(out, "## Accounts not reached", "")
 	if len(e.Unreachable) > 0 {
 		out = append(out, "| Account | Name | Why | To include it |", "|---|---|---|---|")

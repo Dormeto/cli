@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Dormeto/cli/internal/awserr"
 )
 
 const idleWindowHours = 168
@@ -35,11 +37,13 @@ type pair struct{ lb, tg string }
 type idle struct{ hours, requests int }
 
 // idleHours reads the hourly request sums of the last 7 days per target group:
-// idle hours are hours without data or with 0 requests.
-func idleHours(ctx context.Context, cw CloudWatchPort, pairs []pair, now time.Time) (map[string]idle, error) {
+// idle hours are hours without data or with 0 requests. A batch CloudWatch
+// fails for (a throttling, a refusal) is left out and listed in failed, with
+// its target groups and the error as one line.
+func idleHours(ctx context.Context, cw CloudWatchPort, pairs []pair, now time.Time) (out map[string]idle, failed []FailedRead) {
 	end := now.UTC().Truncate(time.Hour)
 	start := end.Add(-idleWindowHours * time.Hour)
-	out := map[string]idle{}
+	out = map[string]idle{}
 	for _, batch := range chunks(pairs, 500) {
 		queries := make([]MetricDataQuery, len(batch))
 		for i, p := range batch {
@@ -59,7 +63,12 @@ func idleHours(ctx context.Context, cw CloudWatchPort, pairs []pair, now time.Ti
 		}
 		res, err := cw.GetMetricData(ctx, GetMetricDataInput{StartTime: start, EndTime: end, MetricDataQueries: queries})
 		if err != nil {
-			return nil, err
+			tgs := make([]string, len(batch))
+			for i, p := range batch {
+				tgs[i] = p.tg
+			}
+			failed = append(failed, FailedRead{IDs: tgs, Error: awserr.Said(err)})
+			continue
 		}
 		for _, r := range res.MetricDataResults {
 			i, err := strconv.Atoi(strings.TrimPrefix(r.ID, "q"))
@@ -76,7 +85,7 @@ func idleHours(ctx context.Context, cw CloudWatchPort, pairs []pair, now time.Ti
 			out[batch[i].tg] = idle{idleWindowHours - active, int(math.Floor(sum + 0.5))}
 		}
 	}
-	return out, nil
+	return out, failed
 }
 
 func chunks[T any](list []T, size int) [][]T {

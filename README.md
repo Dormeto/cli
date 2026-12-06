@@ -228,7 +228,9 @@ accounts, and Kubernetes `GET`s. It changes nothing.
 - `rds:DescribeDBInstances`, `DescribeDBClusters` (to list the databases, the companion ones and the standalone ones;
   without one, the standalone resources of its kind are left out with the reason, and a region whose companion
   databases cannot be listed is said with the reason)
-- `cloudwatch:GetMetricData` (about $0.01 per 1,000 workloads)
+- `cloudwatch:GetMetricData` (about $0.01 per 1,000 workloads; without it, or when CloudWatch fails, a region is
+  scanned all the same: the report says what discovery could not read under `Not read by discovery`, and a workload
+  whose requests could not be read is left out with the reason, `requests unreadable: …`, never priced)
 - `pricing:GetProducts`
 
 The `ReadOnlyAccess` AWS managed policy covers them all: attach it to the profile's role, and to the role of each

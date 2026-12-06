@@ -41,8 +41,10 @@ type run struct {
 	accts   []Target
 	regions []string
 	failing map[string]bool
-	delay   time.Duration
-	unreach func(string) bool
+	// idleFailed: the regions whose scan's CloudWatch fails for its target groups' request counts.
+	idleFailed map[string]bool
+	delay      time.Duration
+	unreach    func(string) bool
 
 	mu     sync.Mutex
 	scans  []string
@@ -95,6 +97,9 @@ func (w *run) options(over runOver) AllOptions {
 				w.mu.Unlock()
 				if w.failing[region] {
 					return ScanResult{}, errors.New("The security token included in the request is invalid (an opt-in region not enabled)")
+				}
+				if w.idleFailed[region] {
+					return ScanResult{Rules: f.rules, IdleFailed: []FailedRead{{IDs: []string{*f.rules[0].TargetGroupArn}, Error: "ThrottlingException: Rate exceeded"}}}, nil
 				}
 				return ScanResult{Rules: f.rules}, nil
 			}
@@ -535,5 +540,23 @@ func TestAFileGetCannotParseIsScannedAgainNeverACrash(t *testing.T) {
 				t.Errorf("region %+v", regions[0])
 			}
 		})
+	}
+}
+
+// B9: a region whose CloudWatch failed for the scan's request counts is discovered and kept as any other, with what was not read.
+func TestARegionWhoseScanCouldNotReadTheRequestCountsIsKeptWithItsWorkloadsNotAFailedRegion(t *testing.T) {
+	w := newRun(t, func(w *run) { w.regions = []string{regR}; w.idleFailed = map[string]bool{regR: true} })
+	unread := []string{"the 7-day request counts of 1 target group could not be read: ThrottlingException: Rate exceeded"}
+	first := w.run()
+	if len(first) != 1 || first[0].Error != "" || len(first[0].Workloads) != 1 || !reflect.DeepEqual(first[0].Unread, unread) {
+		t.Fatalf("%+v", first)
+	}
+	if e := w.prog[0]; e.Error != "" || e.Workloads != 1 || e.From != FromAWS {
+		t.Errorf("progress %+v", e)
+	}
+	// Kept: the next run scans nothing and says the same.
+	again := w.run()
+	if len(w.scanned()) != 1 || !reflect.DeepEqual(again[0].Unread, unread) || w.prog[1].From != FromCache {
+		t.Errorf("scans %v, unread %q, progress %+v", w.scanned(), again[0].Unread, w.prog[1])
 	}
 }

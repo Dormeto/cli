@@ -168,6 +168,29 @@ func TestTheEKSClustersTheProfileCannotRead(t *testing.T) {
 	lacks(t, Markdown(e), "## Clusters not read")
 }
 
+// B9: what a region's scan could not read (the target groups' request counts, CloudWatch failing), the region estimated.
+func TestWhatARegionsScanCouldNotRead(t *testing.T) {
+	e := fixture()
+	e.ScanUnread = []estimate.ScanUnread{
+		{Account: A, Region: "eu-west-1", Reason: "the 7-day request counts of 500 target groups could not be read: ThrottlingException: Rate exceeded"},
+		{Account: A, Region: "eu-west-1", Reason: "the 7-day request counts of 1 target group could not be read: ThrottlingException: Rate exceeded"},
+		{Account: "222222222222", Region: "eu-west-3", Reason: "the 7-day request counts of 2 target groups could not be read: AccessDenied: not authorized to perform: cloudwatch:GetMetricData"},
+	}
+	md := Markdown(e)
+	contains(t, md, strings.Join([]string{
+		"## Not read by discovery", "",
+		"These regions are estimated all the same: each workload's requests are read apart, and a workload whose requests could not be read is left out, with why.", "",
+		"- 111111111111 eu-west-1: the 7-day request counts of 500 target groups could not be read: ThrottlingException: Rate exceeded",
+		"- 111111111111 eu-west-1: the 7-day request counts of 1 target group could not be read: ThrottlingException: Rate exceeded",
+		"- 222222222222 eu-west-3: the 7-day request counts of 2 target groups could not be read: AccessDenied: not authorized to perform: cloudwatch:GetMetricData",
+		"", "## Accounts not reached",
+	}, "\n"))
+	// The summary names each region once.
+	contains(t, strings.Join(Summary(e), "\n"), "Not read by discovery: 111111111111/eu-west-1, 222222222222/eu-west-3 (see the report)\nRegions that failed: 111111111111/eu-west-3")
+	lacks(t, Markdown(fixture()), "Not read by discovery")
+	lacks(t, strings.Join(Summary(fixture()), "\n"), "Not read by discovery")
+}
+
 func TestTheAccountsARowEachAndTheTotal(t *testing.T) {
 	contains(t, Markdown(fixture()), strings.Join([]string{
 		"| Account | Name | Workloads | ASG | EC2 | ECS | EKS | RDS | Excluded | Actual monthly cost | Cost with Dormeto enabled | Savings |",

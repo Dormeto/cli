@@ -4,8 +4,12 @@ package discover
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"reflect"
 	"sort"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -207,5 +211,145 @@ func TestScanRegionWithoutEKSRightsByTheAWSErrorsCodeScansTheRegionAsBefore(t *t
 	_, err = ScanRegion(context.Background(), ScanPorts{ELBv2: emptyELB{}, Kubernetes: k}, scanWhere, scanNow)
 	if awserr.Said(err) != "ThrottlingException: Rate exceeded" {
 		t.Fatalf("another EKS failure fails the scan: %v", err)
+	}
+}
+
+// failingCW is a CloudWatch whose first `first` calls fail (0: every call), the next answering 5, 0 and 3 requests.
+type failingCW struct {
+	err   error
+	first int
+	asked *int
+}
+
+func (c failingCW) GetMetricData(_ context.Context, in GetMetricDataInput) (GetMetricDataOutput, error) {
+	*c.asked++
+	if c.first == 0 || *c.asked <= c.first {
+		return GetMetricDataOutput{}, c.err
+	}
+	var out GetMetricDataOutput
+	for _, q := range in.MetricDataQueries {
+		out.MetricDataResults = append(out.MetricDataResults, MetricDataResult{ID: q.ID, Values: []float64{5, 0, 3}})
+	}
+	return out, nil
+}
+
+// B9 (cloud duplication design §4), as the manager's scan: a CloudWatch that fails never fails the region.
+func TestScanRegionScansARegionWhoseCloudWatchFailsItsCandidatesWithoutIdleDataAndSaysTheFailure(t *testing.T) {
+	w := newWorld(t, nil)
+	asked := 0
+	w.ports.CloudWatch = failingCW{err: sdkError("ThrottlingException", "Rate exceeded"), asked: &asked}
+	res, err := ScanRegion(context.Background(), w.ports, scanWhere, scanNow)
+	if err != nil {
+		t.Fatalf("the region fails: %v", err)
+	}
+	found := byKey(res.Rules)
+	eq(t, len(found), 12)
+	eq(t, []string{found["shop"].Eligibility, found["demo-app"].Eligibility}, []string{"eligible", "managed"})
+	for _, key := range []string{"shop", "api", "batch", "shared", "demo-app"} {
+		if found[key].IdleHours7d != nil || found[key].Requests7d != nil {
+			t.Errorf("%s has idle data CloudWatch never gave: %v %v", key, found[key].IdleHours7d, found[key].Requests7d)
+		}
+	}
+	// Said once a batch of 500 target groups, with the target groups it failed for and AWS's words.
+	eq(t, res.IdleFailed, []FailedRead{{
+		IDs:   []string{tgKey("demo"), tgKey("shop"), tgKey("api"), tgKey("batch"), tgKey("shared")},
+		Error: "ThrottlingException: Rate exceeded",
+	}})
+	eq(t, asked, 1)
+}
+
+func TestScanRegionSaysNoIdleFailureWhenCloudWatchAnswers(t *testing.T) {
+	res, err := ScanRegion(context.Background(), newWorld(t, nil).ports, scanWhere, scanNow)
+	if err != nil || len(res.IdleFailed) != 0 {
+		t.Fatalf("%v %+v", err, res.IdleFailed)
+	}
+}
+
+// manyELB is a load balancer with n rules, each forwarding to its own target group of one instance (the manager's
+// manyGroups).
+type manyELB struct{ n int }
+
+func manyArn(i int) string { return fmt.Sprintf("%s:targetgroup/g%d/1", pfx, i) }
+
+func (manyELB) DescribeLoadBalancers(context.Context, DescribeLoadBalancersInput) (DescribeLoadBalancersOutput, error) {
+	return DescribeLoadBalancersOutput{LoadBalancers: []LoadBalancer{{LoadBalancerArn: pfx + ":loadbalancer/app/many/1", LoadBalancerName: "many", Type: "application"}}}, nil
+}
+
+func (manyELB) DescribeListeners(context.Context, DescribeListenersInput) (DescribeListenersOutput, error) {
+	return DescribeListenersOutput{Listeners: []Listener{{ListenerArn: pfx + ":listener/app/many/1/l443", Port: 443, Protocol: "HTTPS"}}}, nil
+}
+
+func (m manyELB) DescribeRules(context.Context, DescribeRulesInput) (DescribeRulesOutput, error) {
+	var out DescribeRulesOutput
+	for i := range m.n {
+		out.Rules = append(out.Rules, Rule{RuleArn: fmt.Sprintf("rule-%d", i), Priority: strconv.Itoa(i + 1), Conditions: host(fmt.Sprintf("g%d.example.com", i)),
+			Actions: []Action{{Type: "forward", Order: 1, TargetGroupArn: manyArn(i)}}})
+	}
+	return out, nil
+}
+
+func (manyELB) DescribeTags(_ context.Context, in DescribeTagsInput) (DescribeTagsOutput, error) {
+	var out DescribeTagsOutput
+	for _, a := range in.ResourceArns {
+		out.TagDescriptions = append(out.TagDescriptions, TagDescription{ResourceArn: a})
+	}
+	return out, nil
+}
+
+func (m manyELB) DescribeTargetGroups(context.Context, DescribeTargetGroupsInput) (DescribeTargetGroupsOutput, error) {
+	var out DescribeTargetGroupsOutput
+	for i := range m.n {
+		out.TargetGroups = append(out.TargetGroups, TargetGroup{TargetGroupArn: manyArn(i), TargetGroupName: fmt.Sprintf("g%d", i), TargetType: "instance"})
+	}
+	return out, nil
+}
+
+func (manyELB) DescribeTargetHealth(_ context.Context, in DescribeTargetHealthInput) (DescribeTargetHealthOutput, error) {
+	return DescribeTargetHealthOutput{TargetHealthDescriptions: []TargetHealthDescription{{Target: TargetDescription{ID: "i-" + strings.Split(in.TargetGroupArn, "/")[1]}}}}, nil
+}
+
+// CloudWatch is asked 500 target groups at a time: only the batch it failed for is left without idle data.
+func TestScanRegionLeavesOnlyTheBatchCloudWatchFailedForWithoutIdleDataTheNextTakingCloudWatchs(t *testing.T) {
+	asked := 0
+	ports := ScanPorts{ELBv2: manyELB{501}, CloudWatch: failingCW{err: sdkError("ThrottlingException", "Rate exceeded"), first: 1, asked: &asked}}
+	res, err := ScanRegion(context.Background(), ports, scanWhere, scanNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := byKey(res.Rules)
+	eq(t, asked, 2)
+	for _, i := range []int{0, 499} {
+		if c := found[fmt.Sprintf("g%d", i)]; c.Eligibility != "eligible" || c.IdleHours7d != nil || c.Requests7d != nil {
+			t.Errorf("g%d: %s %v %v", i, c.Eligibility, c.IdleHours7d, c.Requests7d)
+		}
+	}
+	last := found["g500"]
+	if last.IdleHours7d == nil || last.Requests7d == nil {
+		t.Fatalf("g500 without the idle data CloudWatch gave: %+v", last)
+	}
+	eq(t, []int{*last.IdleHours7d, *last.Requests7d}, []int{166, 8})
+	if len(res.IdleFailed) != 1 {
+		t.Fatalf("%d failures said, want one: %+v", len(res.IdleFailed), res.IdleFailed)
+	}
+	failed := res.IdleFailed[0]
+	eq(t, []any{len(failed.IDs), failed.IDs[0], failed.IDs[499], failed.Error}, []any{500, manyArn(0), manyArn(499), "ThrottlingException: Rate exceeded"})
+}
+
+// cancelledCW answers as a client whose context is done.
+type cancelledCW struct{ cancel context.CancelFunc }
+
+func (c cancelledCW) GetMetricData(ctx context.Context, _ GetMetricDataInput) (GetMetricDataOutput, error) {
+	c.cancel()
+	return GetMetricDataOutput{}, ctx.Err()
+}
+
+// Ctrl-C while CloudWatch is read is the run's end, not a read CloudWatch failed.
+func TestScanRegionADoneContextWhileCloudWatchIsReadIsTheScansError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	w := newWorld(t, nil)
+	w.ports.CloudWatch = cancelledCW{cancel}
+	res, err := ScanRegion(ctx, w.ports, scanWhere, scanNow)
+	if !errors.Is(err, context.Canceled) || res.Rules != nil {
+		t.Fatalf("got %v %+v", err, res)
 	}
 }

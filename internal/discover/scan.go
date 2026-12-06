@@ -44,6 +44,10 @@ type ScanResult struct {
 	Rules      []ScannedRule        `json:"rules"`
 	Clusters   []kubernetes.Cluster `json:"clusters"`
 	Standalone *StandaloneScan      `json:"standalone,omitempty"`
+	// IdleFailed are the batches of target groups CloudWatch failed for (a throttling, a refusal): their candidates
+	// have no idle hours nor requests, and the region is scanned all the same. Go only: the manager's scan logs each
+	// (CloudWatchIdleFailed) and gives no such field.
+	IdleFailed []FailedRead `json:"-"`
 }
 
 // ScanOptions are a scan's options. Standalone (the perimeter's standalone
@@ -120,7 +124,8 @@ var accessDenied = regexp.MustCompile(`(?i)AccessDenied|not authorized`)
 
 // ScanRegion scans an account and region. now gives the end of the idle window
 // (the hour before it). A call that fails fails the scan, except the clusters'
-// listing when the role lacks EKS rights (the region is scanned as before).
+// listing when the role lacks EKS rights (the region is scanned as before) and
+// CloudWatch's request counts (the result's IdleFailed).
 func ScanRegion(ctx context.Context, ports ScanPorts, where Where, now time.Time) (ScanResult, error) {
 	return ScanRegionWith(ctx, ports, where, now, ScanOptions{})
 }
@@ -335,9 +340,14 @@ func ScanRegionWith(ctx context.Context, ports ScanPorts, where Where, now time.
 		index[p.tg] = len(pairs)
 		pairs = append(pairs, p)
 	}
+	// The target groups CloudWatch failed for leave their candidates without idle hours nor requests, said in the
+	// result: the region is scanned all the same, as the manager's (which keeps their stored share; the CLI stores none).
+	var idleFailed []FailedRead
 	if len(pairs) > 0 && ports.CloudWatch != nil {
-		idles, err := idleHours(ctx, ports.CloudWatch, pairs, now)
-		if err != nil {
+		var idles map[string]idle
+		idles, idleFailed = idleHours(ctx, ports.CloudWatch, pairs, now)
+		// A done context (Ctrl-C) is the scan's error, not a read CloudWatch failed.
+		if err := ctx.Err(); err != nil && len(idleFailed) > 0 {
 			return ScanResult{}, err
 		}
 		for i := range candidates {
@@ -352,7 +362,7 @@ func ScanRegionWith(ctx context.Context, ports ScanPorts, where Where, now time.
 		}
 	}
 	if !options.Standalone {
-		return ScanResult{Rules: candidates, Clusters: clusters}, nil
+		return ScanResult{Rules: candidates, Clusters: clusters, IdleFailed: idleFailed}, nil
 	}
 	// A resource behind a target group a rule forwards to is its HTTP candidate's.
 	routed := map[string]bool{}
@@ -389,7 +399,7 @@ func ScanRegionWith(ctx context.Context, ports ScanPorts, where Where, now time.
 		}
 	}
 	report.Problems = append(own.problems, report.Problems...)
-	return ScanResult{Rules: candidates, Clusters: clusters, Standalone: &StandaloneScan{Rules: found, Report: report}}, nil
+	return ScanResult{Rules: candidates, Clusters: clusters, Standalone: &StandaloneScan{Rules: found, Report: report}, IdleFailed: idleFailed}, nil
 }
 
 type candidateContext struct {

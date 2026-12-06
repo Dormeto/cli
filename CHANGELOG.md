@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+`dormeto aws estimate` scans a region whose CloudWatch fails for discovery's request counts (a throttling, a profile or role without `cloudwatch:GetMetricData`), as the manager's discovery does: the region's workloads and its rules that are not eligible are listed, where the whole region was reported under `Regions that failed` and nothing of it was estimated.
+- **The workloads:** each one's requests are read apart, as before. One whose requests cannot be read either is left out with AWS's message (`requests unreadable: AccessDenied: …`) and never priced; one whose requests are read is estimated as any other.
+- **What discovery could not read is said:** the report has a section `Not read by discovery`, one line a batch of target groups (`- <account> <region>: the 7-day request counts of <n> target groups could not be read: <AWS's message>`), the summary a line `Not read by discovery: <account>/<region>, … (see the report)`, and the JSON report a `scanUnread` list (`[{account, region, reason}]`), each absent when discovery read everything. The region is kept in the cache with it, as any region discovered, and the exit code is 0.
+
 ## 0.18.0
 
 `dormeto gcp routers install --with upgrades` is new: a third optional feature, which lets a Google Cloud router update its own two Cloud Run services to a newer release of Dormeto's router image when the manager asks. It adds one custom role, `dormetoRouterUpgrade` (`run.services.get`, `run.services.update`), and two grants of it to the router's service account: on its controller (`dmtr-<region>-controller`) and on its waker (`dmtr-<region>-waker`), not on the project; no API is turned on. It is off by default: without the flag nothing changes, the router cannot change its own code, and `gcp routers install` upgrades it as before. The feature needs a router that has the `upgrade` action, router 0.45.0 (not released yet): an older router holds the grants and uses none.

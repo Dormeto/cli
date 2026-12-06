@@ -6,6 +6,7 @@ package estimate
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"reflect"
@@ -500,5 +501,25 @@ func TestThePeriodOfTheRequestsRead(t *testing.T) {
 	e = run(t, func(in *Input) { in.Requests = nil; in.Regions = region() })
 	if want := (Period{Days: 14, From: "2026-09-26T12:00:00.000Z", To: "2026-10-10T12:00:00.000Z"}); e.Period != want {
 		t.Fatalf("no read: period %+v, want %+v", e.Period, want)
+	}
+}
+
+// B9: a region whose scan could not read the target groups' request counts (CloudWatch failing) is estimated as any
+// other, from the requests phase 2 read; what the scan could not read is listed, and left out of the JSON when none.
+func TestWhatARegionsScanCouldNotReadIsListedTheRegionEstimatedAllTheSame(t *testing.T) {
+	sentence := "the 7-day request counts of 5 target groups could not be read: ThrottlingException: Rate exceeded"
+	whole := run(t)
+	e := run(t, func(in *Input) { in.Regions[0].Unread = []string{sentence} })
+	if want := []ScanUnread{{Account: A, Region: "eu-west-1", Reason: sentence}}; !reflect.DeepEqual(e.ScanUnread, want) {
+		t.Fatalf("scan unread %+v", e.ScanUnread)
+	}
+	if !reflect.DeepEqual(estimatedGroups(e.Workloads), estimatedGroups(whole.Workloads)) || e.Totals != whole.Totals || !reflect.DeepEqual(e.FailedRegions, whole.FailedRegions) {
+		t.Fatalf("workloads %q, totals %+v, failed regions %+v", estimatedGroups(e.Workloads), e.Totals, e.FailedRegions)
+	}
+	if b, err := json.Marshal(e); err != nil || !strings.Contains(string(b), `"scanUnread":[{"account":"`+A+`","region":"eu-west-1","reason":"`+sentence+`"}]`) {
+		t.Fatalf("%v %s", err, b)
+	}
+	if b, err := json.Marshal(whole); err != nil || whole.ScanUnread != nil || strings.Contains(string(b), "scanUnread") {
+		t.Fatalf("an estimate read whole says %+v: %v", whole.ScanUnread, err)
 	}
 }

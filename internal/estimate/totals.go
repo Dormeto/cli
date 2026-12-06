@@ -341,6 +341,9 @@ func (s *state) result(totals Totals, dormeto DormetoCost, byAccount, byRegion O
 		for _, c := range region.Clusters {
 			e.UnreadableClusters = append(e.UnreadableClusters, UnreadableCluster{Account: region.Account, Region: region.Region, Name: c.Name, Reason: c.Reason})
 		}
+		for _, reason := range region.Unread {
+			e.ScanUnread = append(e.ScanUnread, ScanUnread{Account: region.Account, Region: region.Region, Reason: reason})
+		}
 		for _, w := range region.Workloads {
 			kubernetes = kubernetes || w.Backend.Kind == discover.KindK8s
 		}

@@ -779,3 +779,120 @@ func TestAPanicIsSaidAsAnErrorExitCode1(t *testing.T) {
 		t.Errorf("written: %v", entries)
 	}
 }
+
+// oneRuleELB is a region's load balancer with one rule, forwarding to the target group of instance i-1.
+type oneRuleELB struct{}
+
+func (oneRuleELB) DescribeLoadBalancers(context.Context, discover.DescribeLoadBalancersInput) (discover.DescribeLoadBalancersOutput, error) {
+	return discover.DescribeLoadBalancersOutput{LoadBalancers: []discover.LoadBalancer{{LoadBalancerArn: lbArn, LoadBalancerName: "web", Type: "application"}}}, nil
+}
+func (oneRuleELB) DescribeListeners(context.Context, discover.DescribeListenersInput) (discover.DescribeListenersOutput, error) {
+	return discover.DescribeListenersOutput{Listeners: []discover.Listener{{ListenerArn: "l443", Port: 443, Protocol: "HTTPS"}}}, nil
+}
+func (oneRuleELB) DescribeRules(context.Context, discover.DescribeRulesInput) (discover.DescribeRulesOutput, error) {
+	return discover.DescribeRulesOutput{Rules: []discover.Rule{{RuleArn: "r-shop", Priority: "10",
+		Conditions: []discover.Condition{{Field: "host-header", HostHeaderConfig: &discover.ValuesConfig{Values: []string{"shop.example.com"}}}},
+		Actions:    []discover.Action{{Type: "forward", Order: 1, TargetGroupArn: tgArn}}}}}, nil
+}
+func (oneRuleELB) DescribeTags(context.Context, discover.DescribeTagsInput) (discover.DescribeTagsOutput, error) {
+	return discover.DescribeTagsOutput{}, nil
+}
+func (oneRuleELB) DescribeTargetGroups(context.Context, discover.DescribeTargetGroupsInput) (discover.DescribeTargetGroupsOutput, error) {
+	return discover.DescribeTargetGroupsOutput{TargetGroups: []discover.TargetGroup{{TargetGroupArn: tgArn, TargetGroupName: "shop", TargetType: "instance"}}}, nil
+}
+func (oneRuleELB) DescribeTargetHealth(context.Context, discover.DescribeTargetHealthInput) (discover.DescribeTargetHealthOutput, error) {
+	return discover.DescribeTargetHealthOutput{TargetHealthDescriptions: []discover.TargetHealthDescription{{Target: discover.TargetDescription{ID: "i-1"}}}}, nil
+}
+
+// refusedCloudWatch is a CloudWatch the profile may not read, for the scan and for phase 2.
+type refusedCloudWatch struct{}
+
+var cloudWatchRefused = &smithy.GenericAPIError{Code: "AccessDenied", Message: "not authorized to perform: cloudwatch:GetMetricData"}
+
+func (refusedCloudWatch) GetMetricData(context.Context, discover.GetMetricDataInput) (discover.GetMetricDataOutput, error) {
+	return discover.GetMetricDataOutput{}, cloudWatchRefused
+}
+
+type refusedMetrics struct{}
+
+func (refusedMetrics) GetMetricData(context.Context, metrics.GetMetricDataInput) (metrics.GetMetricDataOutput, error) {
+	return metrics.GetMetricDataOutput{}, cloudWatchRefused
+}
+
+// scanning is the fake AWS with the region scanned for real (discover.ScanRegion over oneRuleELB), its CloudWatch refused.
+func scanning() *EstimateAWS {
+	e, _ := fakeAWS(fakeOptions{})
+	e.PortsOf = func(context.Context, string, string, *aws.Credentials) (discover.RegionPorts, error) {
+		return discover.RegionPorts{
+			Scan: func(ctx context.Context) (discover.ScanResult, error) {
+				return discover.ScanRegion(ctx, discover.ScanPorts{ELBv2: oneRuleELB{}, CloudWatch: refusedCloudWatch{}}, discover.Where{Account: acctA, Region: regR}, testNow)
+			},
+			AutoScaling: fakeASG{}, ELBv2: fakeRules{}, EC2: fakeEC2{},
+			Stopped: stopped.Ports{EC2: fakeEC2{}, ECS: fakeECS{}},
+		}, nil
+	}
+	return e
+}
+
+// B9 (the manager's discovery): a region whose CloudWatch refuses the scan's request counts is scanned all the same. Its
+// workload is listed; phase 2 cannot read its requests either, so it is left out with AWS's reason, never priced. The
+// report says what discovery could not read, no region failed, and the exit code is 0, as for any region not read.
+func TestARegionWhoseCloudWatchIsRefusedIsScannedItsWorkloadLeftOutWithAWSsReasonNotAFailedRegionExitCode0(t *testing.T) {
+	e := scanning()
+	e.CloudWatchOf = func(context.Context, string, string, *aws.Credentials) (metrics.CloudWatchPort, error) {
+		return refusedMetrics{}, nil
+	}
+	r := newRun(t, e)
+	out := t.TempDir()
+	if code := Main([]string{"--profile", "p", "--standalone", "off", "--out", out}, r.deps); code != 0 {
+		t.Fatalf("exit code %d: %q", code, r.errors())
+	}
+	report := written(t, out)
+	if failed := at(t, report, "failedRegions").([]any); len(failed) != 0 {
+		t.Fatalf("failed regions %v", failed)
+	}
+	if n := at(t, report, "totals", "workloads"); n != 0.0 {
+		t.Fatalf("totals.workloads %v: a workload without its requests is priced", n)
+	}
+	refused := "AccessDenied: not authorized to perform: cloudwatch:GetMetricData"
+	if got := []any{at(t, report, "leftOut", 0, "workload", "targetGroup"), at(t, report, "leftOut", 0, "reason")}; !reflect.DeepEqual(got, []any{"shop", "requests unreadable: " + refused}) {
+		t.Fatalf("left out %v", got)
+	}
+	sentence := "the 7-day request counts of 1 target group could not be read: " + refused
+	if want := []any{map[string]any{"account": acctA, "region": regR, "reason": sentence}}; !reflect.DeepEqual(at(t, report, "scanUnread"), want) {
+		t.Fatalf("scanUnread %v", at(t, report, "scanUnread"))
+	}
+	md, _ := os.ReadFile(filepath.Join(out, "estimate-2026-10-10.md"))
+	for _, want := range []string{"## Not read by discovery", "- " + acctA + " " + regR + ": " + sentence, "requests unreadable: " + refused, "## Regions that failed\n\nNone."} {
+		if !strings.Contains(string(md), want) {
+			t.Errorf("markdown without %q:\n%s", want, md)
+		}
+	}
+	logged := strings.Join(r.logged(), "\n")
+	for _, want := range []string{"  discovery " + acctA + " (1/1): 1 region, 1 workload", "  requests " + acctA + " " + regR + ": failed (" + refused + ")",
+		"Left out: 1 workload (see the report for why)", "Not read by discovery: " + acctA + "/" + regR + " (see the report)"} {
+		if !strings.Contains(logged, want) {
+			t.Errorf("log without %q:\n%s", want, logged)
+		}
+	}
+	if strings.Contains(logged, "Regions that failed") || len(r.errors()) != 0 {
+		t.Errorf("log:\n%s\nerrors %q", logged, r.errors())
+	}
+}
+
+// The scan's request counts are not the estimate's: when CloudWatch fails for them alone (a throttling that passed),
+// phase 2 reads the workload's requests and the workload is estimated; the report still says what discovery could not read.
+func TestARegionWhoseCloudWatchFailedForTheScanAloneIsEstimatedFromTheRequestsPhase2Read(t *testing.T) {
+	r := newRun(t, scanning())
+	out := t.TempDir()
+	if code := Main([]string{"--profile", "p", "--standalone", "off", "--out", out}, r.deps); code != 0 {
+		t.Fatalf("exit code %d: %q", code, r.errors())
+	}
+	report := written(t, out)
+	if n := at(t, report, "totals", "workloads"); n != 1.0 {
+		t.Fatalf("totals.workloads %v", n)
+	}
+	if got := []any{len(at(t, report, "leftOut").([]any)), len(at(t, report, "failedRegions").([]any)), len(at(t, report, "scanUnread").([]any))}; !reflect.DeepEqual(got, []any{0, 0, 1}) {
+		t.Fatalf("left out, failed regions, scan unread: %v", got)
+	}
+}
