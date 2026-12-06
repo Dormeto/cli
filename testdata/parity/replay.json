@@ -1,7 +1,7 @@
 {
-  "manager": "0.25.0",
-  "router": "0.42.0",
-  "commit": "f252028e13814f5bbc2dab95e7942642e6fc2496",
+  "manager": "0.26.0",
+  "router": "0.43.0",
+  "commit": "39b0faa3dd8218ec79e8d0a84af8fd3e50abaabe",
   "cases": [
     {
       "name": "replayIdle: one request a day, awake at the start, a wake of 60 s",
