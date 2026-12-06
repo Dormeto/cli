@@ -4,7 +4,7 @@
 
 `dormeto aws estimate` scans a region whose CloudWatch fails for discovery's request counts (a throttling, a profile or role without `cloudwatch:GetMetricData`), as the manager's discovery does: the region's workloads and its rules that are not eligible are listed, where the whole region was reported under `Regions that failed` and nothing of it was estimated.
 - **The workloads:** each one's requests are read apart, as before. One whose requests cannot be read either is left out with AWS's message (`requests unreadable: AccessDenied: …`) and never priced; one whose requests are read is estimated as any other.
-- **What discovery could not read is said:** the report has a section `Not read by discovery`, one line a batch of target groups (`- <account> <region>: the 7-day request counts of <n> target groups could not be read: <AWS's message>`), the summary a line `Not read by discovery: <account>/<region>, … (see the report)`, and the JSON report a `scanUnread` list (`[{account, region, reason}]`), each absent when discovery read everything. The region is kept in the cache with it, as any region discovered, and the exit code is 0.
+- **What discovery could not read is said:** the report has a section `Not read by discovery`, one line a batch of target groups (`- <account> <region>: the 7-day request counts of <n> target groups could not be read: <AWS's message>`), the summary a line `Not read by discovery: <account>/<region>, … (see the report)`, and the JSON report a `scanUnread` list (`[{account, region, reason}]`), each absent when discovery read everything. Such a region is scanned again at the next run, where a region read whole is kept for the day, so the report stops saying a failure that is over. The exit code is 0.
 
 ## 0.18.0
 

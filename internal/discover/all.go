@@ -104,7 +104,8 @@ type AllOptions struct {
 // tags and security groups, instances their state, or the region its companion
 // databases with their status, it is scanned again.
 func regionKept(r RegionDiscovery) bool {
-	if r.Databases == nil {
+	// A region whose scan could not read its request counts is scanned again: the failure may be over.
+	if r.Databases == nil || len(r.Unread) > 0 {
 		return false
 	}
 	for _, d := range r.Databases {

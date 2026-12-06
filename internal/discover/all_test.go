@@ -554,9 +554,15 @@ func TestARegionWhoseScanCouldNotReadTheRequestCountsIsKeptWithItsWorkloadsNotAF
 	if e := w.prog[0]; e.Error != "" || e.Workloads != 1 || e.From != FromAWS {
 		t.Errorf("progress %+v", e)
 	}
-	// Kept: the next run scans nothing and says the same.
+	// Not reused: the next run scans the region again, so what a passed throttling or a granted permission now gives is
+	// read, and the report no longer says a failure that is over (the review, 2026-12-07).
+	w.idleFailed = nil
 	again := w.run()
-	if len(w.scanned()) != 1 || !reflect.DeepEqual(again[0].Unread, unread) || w.prog[1].From != FromCache {
+	if len(w.scanned()) != 2 || again[0].Unread != nil || w.prog[1].From != FromAWS || len(again[0].Workloads) != 1 {
 		t.Errorf("scans %v, unread %q, progress %+v", w.scanned(), again[0].Unread, w.prog[1])
+	}
+	// Read whole, it is kept for the day as any other.
+	if w.run(); len(w.scanned()) != 2 || w.prog[2].From != FromCache {
+		t.Errorf("scans %v, progress %+v", w.scanned(), w.prog[2])
 	}
 }
