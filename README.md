@@ -1503,7 +1503,7 @@ dormeto aws workloads onboard <candidate | resource ARN> [--name <name>] [--idle
                           [--wake-timeout-seconds <60..3600>]
                           [--database <id>|cluster:<id>|<Cloud SQL name>]... [--fallback-type <type>]... [--set-tag k=v]...
                           [--router <router>] [--hibernate true|false]
-dormeto aws workloads offboard <target>... | --tag k=v... [--concurrency <n>] [--dry-run] [--yes]
+dormeto aws workloads offboard <target>... | --tag k=v... [--force] [--concurrency <n>] [--dry-run] [--yes]
 dormeto aws workloads exclude  <target>... | --tag k=v... --reason <text> [--for <duration> | --until <time>] [--dry-run] [--yes]
 ```
 
@@ -1516,6 +1516,7 @@ dormeto aws discovery candidates
 dormeto aws workloads onboard shop-staging --idle-minutes 30 --database cluster:shop-aurora --set-tag team=shop
 dormeto aws workloads onboard arn:aws:rds:eu-west-1:111122223333:db:reports
 dormeto aws workloads offboard prod-eu/w-1 --yes
+dormeto aws workloads offboard prod-eu/w-1 --force --yes
 dormeto aws workloads exclude prod-eu/w-2 --reason "under migration" --for 14d --yes
 ```
 
@@ -1564,6 +1565,37 @@ dormeto aws workloads exclude prod-eu/w-2 --reason "under migration" --for 14d -
   A Google Cloud workload is offboarded the same way, by `<router>/<workload id>`; the manager refuses, before any
   change, a GKE workload and one whose onboarding turned request logs on, with the command that offboards it,
   `dormeto gcp workloads offboard <id> --project <p> --region <r>`.
+- `offboard --force` offboards a workload that is not awake without waking it, as `dormeto gcp workloads offboard
+  --force` leaves a workload that cannot wake:
+  - **When.** An offboarding whose wake does not come fails at its wait (`✗ prod-eu/w-1: offboard failed at wait awake:
+    still FAILED after the wake timeout; fix that and try again, or offboard with force, which leaves its backends down
+    (operation <id>)`), and the command adds, in the gcp subtree's words, `Offboard it anyway with --force: its backends
+    are then left down.`
+  - **What it does.** `force: true` goes in the operation's request (nothing without the flag). A workload the manager
+    finds in another state than `AWAKE` is not woken (its `pause` and `wait awake` steps are skipped), the router removes
+    what the onboarding added and leaves the backends as they are, down; one found awake is offboarded as without it. A
+    wake or a nap in flight is refused, with or without it: `cannot offboard <id>: it is WAKING, try again once it is done`.
+    The question says it: `Offboard 1 workload with --force (one that is not awake is not woken: its backends stay
+    down)?`; `--dry-run` says the request with `"force":true`.
+  - **What stays down, and what you put back.** Under the workload's line, in the form of the gcp subtree's forced
+    offboarding: the backends left down (`left down: instance i-0aaa, rds-instance shop-db`; a Google Cloud workload's
+    with their zone or region, `instance vm-1 (europe-west2-b)`), then the operation's sentences, one a line with a `!`
+    (`! instance i-0aaa is stopped: start it`, an Auto Scaling group's sizes and processes, an ECS service's desired count,
+    or the one sentence of a nap that recorded nothing; for a Google Cloud workload what its router could not give back),
+    then each instance still on a fallback type (`instance i-0aaa is on t3a.medium, its own is t3.medium: it keeps
+    t3a.medium until you change it by hand`, `VM …` on Google Cloud). The workload is offboarded and Dormeto no longer
+    reaches it: they are yours to start. The exit is the operation's, 0 when it succeeded; `--json` carries the
+    operation's `result` (`left`, `notGivenBack`, `fallbacks`) and its `input.force`, and `dormeto aws operations show
+    <id>` says the same in the `offboard` step's detail.
+  - **What it needs.** On AWS a router of 0.46.0 or later: the manager refuses an older one before the operation (`router
+    <name> is older than 0.46.0: upgrade it to offboard with force`), or the operation's `offboard` step fails with these
+    words when the router's version was not known. And a manager that knows `force`: one of 0.28.0 or earlier would ignore
+    it and run an offboarding that wakes the workload, so the CLI reads the manager's version first (`GET /health`, also
+    under `--dry-run`) and sends nothing to it: `--force needs a manager later than 0.28.0 (this one runs 0.28.0, which
+    would ignore it and wake the workload): nothing sent`, exit 1; nor to one whose version cannot be read. A manager
+    whose version is no release's number is asked, and an operation whose `input` records no `force` is said at once (`the
+    manager did not take --force: operation <id> offboards without it and wakes the workload first; follow it: dormeto
+    aws operations watch <id>`, exit 1).
 - `exclude` excludes each workload's target group (a Google Cloud workload's backend service, a standalone workload's
   resource) from discovery, with a reason: the manager pauses its managed
   workloads (an `exclude` operation). `--reason` is 1 to 246 characters; `--for` is up to 366 days, `--until` within

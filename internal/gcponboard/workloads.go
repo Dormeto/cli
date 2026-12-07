@@ -1343,7 +1343,7 @@ type forcedOff struct {
 func (f forcedOff) onFallbackLines() []string {
 	var lines []string
 	for _, t := range slices.SortedFunc(slices.Values(f.Fallbacks), func(a, b fallbackOn) int { return strings.Compare(a.Instance, b.Instance) }) {
-		lines = append(lines, fmt.Sprintf("VM %s is on %s, its own is %s: it keeps %s until you change it by hand", t.Instance, t.To, t.From, t.To))
+		lines = append(lines, fleet.OnFallbackText("VM", fleet.FallbackOn(t)))
 	}
 	return lines
 }
@@ -1369,7 +1369,7 @@ func (x *run) deleteWorkload(path string, force bool) (forcedOff, error) {
 		return plain, err
 	}
 	if !force {
-		return forcedOff{}, &stop{1, fmt.Sprintf("%s\nOffboard it anyway with --force: its backends are then left down.", e.Message)}
+		return forcedOff{}, &stop{1, e.Message + "\n" + fleet.OfferForce}
 	}
 	var res forcedOff
 	if err := x.controller(http.MethodDelete, path+"?force=true", nil, &res); err != nil && !workloadNotThere(err) {

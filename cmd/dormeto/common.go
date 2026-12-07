@@ -132,6 +132,9 @@ type opItem struct {
 	start   func(context.Context) (fleet.Operation, error)
 	get     func(context.Context, string) (fleet.Operation, error)
 	patient bool
+	// after, when set, gives the lines said under the line of the operation's end, each ended by a newline ("" for none):
+	// what an offboarding left down, under its success; what to try, under its failure.
+	after func(fleet.Operation) string
 }
 
 // opResult is what became of an item: the operation's record as last read (started), whether it failed (said when it
@@ -292,11 +295,15 @@ func runOperation(ctx context.Context, deps fleetDeps, it opItem, w waitFlags, o
 		}
 	}
 	op = res.op
+	after := ""
+	if it.after != nil {
+		after = it.after(op)
+	}
 	switch op.Status {
 	case "succeeded":
-		o.say(o.info, "✓ %s: %s succeeded in %s\n", it.label, op.Type, took(op, began, deps.now()))
+		o.say(o.info, "✓ %s: %s succeeded in %s\n%s", it.label, op.Type, took(op, began, deps.now()), after)
 	case "failed":
-		o.say(o.errs, "✗ %s: %s (operation %s)\n", it.label, failedText(op), op.ID)
+		o.say(o.errs, "✗ %s: %s (operation %s)\n%s", it.label, failedText(op), op.ID, after)
 		res.failed = true
 	default:
 		o.say(o.errs, "✗ %s: the operation is %q (operation %s)\n", it.label, op.Status, op.ID)

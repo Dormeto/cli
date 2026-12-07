@@ -11,6 +11,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -44,6 +46,8 @@ type OperationTarget struct {
 	LoadBalancerARN string `json:"loadBalancerArn,omitempty"`
 	ExclusionID     string `json:"exclusionId,omitempty"`
 	Version         string `json:"version,omitempty"`
+	// The cloud of its account, "gcp" for a Google Cloud project's (a manager before Google Cloud names none).
+	Cloud string `json:"cloud,omitempty"`
 }
 
 // OperationStep is one step of an operation: pending, running, done, skipped or failed.
@@ -272,4 +276,91 @@ func MayHaveStarted(err error) bool {
 	var ne net.Error
 	var ue *url.Error
 	return errors.As(err, &ue) || errors.As(err, &ne)
+}
+
+// OffboardResult is what an offboarding left as it was, as the manager keeps it on the operation (`result`, absent when
+// the router named nothing): the backends a forced one left down, what could not be given back or what their owner puts
+// back, and the instances still on a fallback type.
+type OffboardResult struct {
+	Left         []LeftBackend `json:"left"`
+	NotGivenBack []string      `json:"notGivenBack"`
+	Fallbacks    []FallbackOn  `json:"fallbacks"`
+}
+
+// LeftBackend is a backend left down: its kind and id as the workload's status names its backends, a Google Cloud one's
+// with its zone or region.
+type LeftBackend struct {
+	Kind     string `json:"kind"`
+	ID       string `json:"id"`
+	Location string `json:"location"`
+}
+
+// FallbackOn is an instance or a VM still on a fallback type: its own type (from) and the one it runs on (to).
+type FallbackOn struct {
+	Instance string `json:"instance"`
+	From     string `json:"from"`
+	To       string `json:"to"`
+}
+
+// OfferForce is what follows an offboarding that failed because the workload's wake did not come, on both subtrees.
+const OfferForce = "Offboard it anyway with --force: its backends are then left down."
+
+// Forced tells that the manager took an offboarding's force: its input records it. A manager before the forced
+// offboarding ignores the field, and its operation's input has none.
+func (o Operation) Forced() bool {
+	var in struct {
+		Input struct {
+			Force bool `json:"force"`
+		} `json:"input"`
+	}
+	return json.Unmarshal(o.raw, &in) == nil && in.Input.Force
+}
+
+// Offboarded is what the operation's offboarding left as it was: its result, empty when the manager kept none.
+func (o Operation) Offboarded() OffboardResult {
+	var out struct {
+		Result OffboardResult `json:"result"`
+	}
+	_ = json.Unmarshal(o.raw, &out)
+	return out.Result
+}
+
+// String names a backend left down as the gcp subtree names its own: "instance vm-1 (europe-west2-b)", "rds-instance shop-db".
+func (b LeftBackend) String() string {
+	name := strings.TrimSpace(b.Kind + " " + b.ID)
+	if b.Location != "" {
+		name += " (" + b.Location + ")"
+	}
+	return name
+}
+
+// OnFallbackText says an instance (noun: "instance" on AWS, "VM" on Google Cloud) that an offboarding leaves on a fallback
+// type: nothing of Dormeto's gives it its own back afterwards.
+func OnFallbackText(noun string, f FallbackOn) string {
+	return fmt.Sprintf("%s %s is on %s, its own is %s: it keeps %s until you change it by hand", noun, f.Instance, f.To, f.From, f.To)
+}
+
+// Lines are what is said of a result under its offboarding's line, in the form of `dormeto gcp workloads offboard --force`:
+// "left down: <backends>", "! <sentence>" for each thing not given back or to put back, and each instance still on a
+// fallback type (a VM for cloud "gcp"), by its name. None for an offboarding that left nothing.
+func (r OffboardResult) Lines(cloud string) []string {
+	var lines []string
+	if len(r.Left) > 0 {
+		names := make([]string, len(r.Left))
+		for i, b := range r.Left {
+			names[i] = b.String()
+		}
+		lines = append(lines, "left down: "+strings.Join(names, ", "))
+	}
+	for _, s := range r.NotGivenBack {
+		lines = append(lines, "! "+s)
+	}
+	noun := "instance"
+	if cloud == "gcp" {
+		noun = "VM"
+	}
+	for _, f := range slices.SortedFunc(slices.Values(r.Fallbacks), func(a, b FallbackOn) int { return strings.Compare(a.Instance, b.Instance) }) {
+		lines = append(lines, OnFallbackText(noun, f))
+	}
+	return lines
 }

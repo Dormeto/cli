@@ -20,6 +20,7 @@ import (
 
 	"github.com/Dormeto/cli/internal/fleet"
 	"github.com/Dormeto/cli/internal/gcponboard"
+	"github.com/Dormeto/cli/internal/install"
 )
 
 const (
@@ -322,14 +323,22 @@ func newWorkloadsOffboard(f *fleetFlags, deps fleetDeps) *cobra.Command {
 		concurrency int
 		wait        waitFlags
 		asJSON      bool
+		force       bool
 	)
 	cmd := &cobra.Command{
-		Use: "offboard (<router>/<workload>... | --tag k=v...)", Short: "Offboard workloads: Dormeto stops managing them",
+		Use: "offboard (<router>/<workload>... | --tag k=v...) [--force]", Short: "Offboard workloads: Dormeto stops managing them",
 		Long: "Start the manager's offboarding of each workload and follow them (--concurrency at once, 4 by default, 1 to 20):\n" +
-			"the workload is woken, its application given back as it was, and it leaves Dormeto. It is always confirmed on a\n" +
-			"terminal (--yes without one; --dry-run says each request and sends nothing). A workload another operation\n" +
-			"holds is refused with that operation's id, the others go on (exit 1). --no-wait only starts them; Ctrl-C and\n" +
-			"--timeout stop following, the operations go on in the manager: `dormeto aws operations watch <id>`. Needs an operator.",
+			"the workload is woken, its application given back as it was, and it leaves Dormeto. A workload whose wake does\n" +
+			"not come fails at its wait for it; --force offboards it anyway and leaves its backends down: with it a workload\n" +
+			"that is not awake is not woken, the router removes what the onboarding added, and the backends left down, what\n" +
+			"their owner puts back and the instances still on a fallback type are listed (an awake one is offboarded as\n" +
+			"without it). --force passes no wake or nap in flight: a workload still WAKING or NAPPING is refused, with or\n" +
+			"without it, until that ends. It needs a manager later than 0.28.0, whose version is read before anything is\n" +
+			"sent (an older one would ignore it and wake the workload), and on AWS a router of 0.46.0 or later, which the\n" +
+			"manager says. It is always confirmed on a terminal (--yes without one; --dry-run says each request and sends\n" +
+			"nothing). A workload another operation holds is refused with that operation's id, the others go on (exit 1).\n" +
+			"--no-wait only starts them; Ctrl-C and --timeout stop following, the operations go on in the manager:\n" +
+			"`dormeto aws operations watch <id>`. Needs an operator.",
 		SilenceErrors: true,
 		RunE: func(c *cobra.Command, args []string) error {
 			err := wait.check()
@@ -342,20 +351,42 @@ func newWorkloadsOffboard(f *fleetFlags, deps fleetDeps) *cobra.Command {
 			if err != nil {
 				return finish(c, err)
 			}
-			return w.run(c, args, "Offboard %s?", func(ctx context.Context, api *fleet.Client, targets []fleet.Target) error {
+			question := "Offboard %s?"
+			w.check = nil
+			if force { // never sent to a manager that would ignore it: its version is read once the targets are known
+				question = offboardForcedQuestion
+				w.check = func(ctx context.Context, api *fleet.Client, _ []fleet.Target) error {
+					return forceNeedsManager(ctx, api)
+				}
+			}
+			return w.run(c, args, question, func(ctx context.Context, api *fleet.Client, targets []fleet.Target) error {
 				labels := make([]string, len(targets))
 				for i, t := range targets {
 					labels[i] = t.String()
 				}
-				ops, err := runOperations(ctx, c, deps, opItems(api, labels, func(ctx context.Context, i int) (fleet.Operation, error) {
-					return fleet.StartOperation(ctx, api, map[string]any{"type": "offboard", "router": targets[i].Router, "workloadId": targets[i].ID})
-				}), concurrency, wait)
+				items := opItems(api, labels, func(ctx context.Context, i int) (fleet.Operation, error) {
+					body := map[string]any{"type": "offboard", "router": targets[i].Router, "workloadId": targets[i].ID}
+					if force {
+						body["force"] = true
+					}
+					op, err := fleet.StartOperation(ctx, api, body)
+					if err == nil && force && op.ID != "" && !op.Forced() {
+						// A manager whose version said nothing: its operation is a plain offboarding.
+						return op, fmt.Errorf("the manager did not take --force: operation %s offboards without it and wakes the workload first; follow it: dormeto aws operations watch %s", op.ID, op.ID)
+					}
+					return op, err
+				})
+				for i := range items {
+					items[i].after = func(op fleet.Operation) string { return offboardSaid(op, force) }
+				}
+				ops, err := runOperations(ctx, c, deps, items, concurrency, wait)
 				return printStarted(c, asJSON, ops, err)
 			})
 		},
 	}
 	w.bindShared(cmd)
 	cmd.Flags().IntVar(&concurrency, "concurrency", opConcurrency, "how many offboardings run at once, 1 to 20")
+	cmd.Flags().BoolVar(&force, "force", false, "offboard a workload that is not awake anyway, without waking it, leaving its backends down, and name what is left to put back")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print the operations, as the manager last said them")
 	wait.bind(cmd)
 	return cmd
@@ -564,4 +595,51 @@ func settingsFallbackTypes(given []string) ([]string, error) {
 		return nil, usagef("--fallback-type: %s removes the list: give it alone", fallbackNone)
 	}
 	return []string{}, nil
+}
+
+// forceManagerBefore is the last manager that ignores an offboarding's force: it runs a plain one, which wakes the workload.
+const forceManagerBefore = "0.28.0"
+
+// offboardForcedQuestion is what a forced offboarding asks, of "1 workload" or "3 workloads".
+const offboardForcedQuestion = "Offboard %s with --force (one that is not awake is not woken: its backends stay down)?"
+
+// forceManagerText refuses --force for a manager that would ignore it, by the version it runs.
+func forceManagerText(version string) error {
+	return fmt.Errorf("--force needs a manager later than %s (this one runs %s, which would ignore it and wake the workload): nothing sent", forceManagerBefore, version)
+}
+
+// forceNeedsManager refuses a forced offboarding before anything is asked or sent, unless the manager's version (/health)
+// is later than forceManagerBefore: an older manager answers the request as a plain offboarding's, with nothing to read,
+// and wakes the workload. A pre-release counts as its number; a version that is no release's number (a build's own name)
+// goes on, and the operation it starts is checked (Operation.Forced). A version that cannot be read is refused too.
+func forceNeedsManager(ctx context.Context, api *fleet.Client) error {
+	version, err := managerVersion(ctx, api)
+	if err != nil {
+		if ctx.Err() != nil {
+			return err
+		}
+		return fmt.Errorf("--force: the manager's version is not read (%v), and a manager of %s or earlier would ignore it and wake the workload: nothing sent", err, forceManagerBefore)
+	}
+	if number, _, _ := strings.Cut(version, "-"); install.IsVersion(version) && install.CompareVersions(number, forceManagerBefore) <= 0 {
+		return forceManagerText(version)
+	}
+	return nil
+}
+
+// offboardSaid is what follows the line of an offboarding's end. Succeeded: what it left as it was, each line under it
+// (fleet.OffboardResult.Lines; nothing for one that left nothing). Failed at its wait for the wake, without --force: the
+// offer of it, in the gcp subtree's words.
+func offboardSaid(op fleet.Operation, force bool) string {
+	var said strings.Builder
+	switch op.Status {
+	case "succeeded":
+		for _, line := range op.Offboarded().Lines(op.Target.Cloud) {
+			said.WriteString("  " + line + "\n")
+		}
+	case "failed":
+		if st := op.Current(); !force && st != nil && st.Status == "failed" && st.Name == "wait awake" {
+			said.WriteString(fleet.OfferForce + "\n")
+		}
+	}
+	return said.String()
 }
