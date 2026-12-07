@@ -67,12 +67,7 @@ func checkCandidateFlags(cand fleet.Candidate, router string, databases, fallbac
 		if router != "" {
 			return usagef("--router: only for a Google Cloud candidate; %s is an AWS one", cand.Name())
 		}
-		for _, t := range fallbacks {
-			if !instanceType.MatchString(t) {
-				return usagef("--fallback-type: %q is not an EC2 instance type such as t3a.medium", t)
-			}
-		}
-		return nil
+		return checkFallbackTypesOf(false, fallbacks)
 	}
 	for i, d := range databases {
 		if !cloudSQLName.MatchString(d) {
@@ -82,11 +77,34 @@ func checkCandidateFlags(cand fleet.Candidate, router string, databases, fallbac
 			return usagef("--database: Cloud SQL instance %s is named twice", d)
 		}
 	}
-	for i, t := range fallbacks {
-		if !machineType.MatchString(t) {
-			return usagef("--fallback-type: %q is not a Compute Engine machine type such as e2-medium", t)
+	return checkFallbackTypesOf(true, fallbacks)
+}
+
+// checkFallbackTypes refuses (exit 2) a --fallback-type list no cloud takes, before the manager is reached and its
+// workload's cloud known: more than 5, or a type of neither cloud's form. `workloads onboard` and `workloads settings`.
+func checkFallbackTypes(fallbacks []string) error {
+	if len(fallbacks) > maxFallbackTypes {
+		return usagef("--fallback-type: at most %d (%d given)", maxFallbackTypes, len(fallbacks))
+	}
+	for _, t := range fallbacks {
+		if !instanceType.MatchString(t) && !machineType.MatchString(t) {
+			return usagef("--fallback-type: %q is neither an EC2 instance type such as t3a.medium nor a Compute Engine machine type such as e2-medium", t)
 		}
-		if slices.Contains(fallbacks[:i], t) {
+	}
+	return nil
+}
+
+// checkFallbackTypesOf refuses (exit 2) a --fallback-type that is not its cloud's, once the cloud is known (an onboarding's
+// candidate, a settings change's workload): EC2 instance types on AWS, Compute Engine machine types, each named once, on
+// Google Cloud, as the manager checks them.
+func checkFallbackTypesOf(google bool, fallbacks []string) error {
+	for i, t := range fallbacks {
+		switch {
+		case !google && !instanceType.MatchString(t):
+			return usagef("--fallback-type: %q is not an EC2 instance type such as t3a.medium", t)
+		case google && !machineType.MatchString(t):
+			return usagef("--fallback-type: %q is not a Compute Engine machine type such as e2-medium", t)
+		case google && slices.Contains(fallbacks[:i], t):
 			return usagef("--fallback-type: %s is named twice", t)
 		}
 	}
@@ -143,13 +161,8 @@ func newWorkloadsOnboard(f *fleetFlags, deps fleetDeps) *cobra.Command {
 				err = usagef("--wake-timeout-seconds: %d is not from 60 to 3600", wakeTimeout)
 			case c.Flags().Changed("wake-mode") && wakeMode != "any" && wakeMode != "browser":
 				err = usagef("--wake-mode: %q is not any or browser", wakeMode)
-			case len(fallbacks) > maxFallbackTypes:
-				err = usagef("--fallback-type: at most %d (%d given)", maxFallbackTypes, len(fallbacks))
-			}
-			for _, t := range fallbacks { // of neither cloud's form: refused before the manager is reached
-				if err == nil && !instanceType.MatchString(t) && !machineType.MatchString(t) {
-					err = usagef("--fallback-type: %q is neither an EC2 instance type such as t3a.medium nor a Compute Engine machine type such as e2-medium", t)
-				}
+			default: // too many, or of neither cloud's form: refused before the manager is reached
+				err = checkFallbackTypes(fallbacks)
 			}
 			if err == nil {
 				tags, err = parseTagFlag("--set-tag", setTags)
@@ -532,4 +545,23 @@ var sharedOnboardHelp = map[string]string{
 	"hibernate":            "hibernate at a nap: true or false (AWS: the instances launched with hibernation; Google Cloud: the VMs that can be suspended; default: inherit)",
 	"fallback-type":        "a fallback instance type such as t3a.medium (AWS) or machine type such as e2-medium (Google Cloud: for the VMs of unmanaged instance groups and zonal network endpoint groups; a wake out of capacity runs them on it) (repeatable, at most 5)",
 	"database":             "a companion RDS instance identifier, or cluster:<identifier> (AWS); a Cloud SQL instance name (Google Cloud: tagged as you, down after the application, up before it) (repeatable)",
+}
+
+// fallbackNone is the --fallback-type value that removes a workload's list, alone, in `workloads settings` on both subtrees.
+const fallbackNone = "none"
+
+// settingsFallbackHelp is --fallback-type as both `workloads settings` say it: the onboardings' sentence, then what a
+// settings change does with the list.
+var settingsFallbackHelp = sharedOnboardHelp["fallback-type"] + "; the list given replaces the workload's, in its order; " + fallbackNone + ", alone, removes it"
+
+// settingsFallbackTypes reads the --fallback-type values of a settings change: the list to send, empty for none alone.
+// The list's own checks are each subtree's onboarding's (checkFallbackTypes, gcponboard.CheckFallbackTypes).
+func settingsFallbackTypes(given []string) ([]string, error) {
+	if !slices.Contains(given, fallbackNone) {
+		return given, nil
+	}
+	if len(given) > 1 {
+		return nil, usagef("--fallback-type: %s removes the list: give it alone", fallbackNone)
+	}
+	return []string{}, nil
 }

@@ -1245,6 +1245,8 @@ dormeto aws workloads settings prod-eu/w-1 --idle-minutes 10 --type inherit
 dormeto aws workloads show prod-eu/w-1        # each value says where it comes from
 dormeto aws types set ci --tag team=ci --idle-cpu 3 --idle-metric agents.json
 dormeto aws workloads settings prod-eu/e1b7eeff74af033b --idle-network off --idle-cpu inherit
+dormeto aws workloads settings prod-eu/w-1 --fallback-type t3a.medium --fallback-type m5.large
+dormeto aws workloads settings prod-eu/w-1 --fallback-type none
 ```
 
 From router 0.37.0, a workload's idle window, hold, drain, wake timeout, held requests, retry after a failed wake and
@@ -1284,6 +1286,32 @@ needs every router, of either cloud, at the version that knows them on its cloud
 with the routers to upgrade first (`the organization's idle signals need every router at … : <n> router(s) must be
 upgraded first: <name> (<version>), …`, exit 1). On an HTTP workload, the manager refuses the idle signals, and on a
 standalone one the waker's settings (`--wake-mode`, the hold, the drain, the rules), in its words.
+
+**Fallback types after the onboarding.** `workloads settings --fallback-type <type>` sets the types a workload's instances
+or VMs are tried on, in order, when a wake finds no capacity for their own: the onboarding's flag, with its checks and
+its words.
+
+- It is repeatable, at most 5 (`--fallback-type: at most 5 (6 given)`), and the list given replaces the workload's, in the
+  order given. `--fallback-type none`, alone, removes the list (`--fallback-type: none removes the list: give it alone`
+  with another). No level holds a list (the organization's, a router's and a type's commands have no such flag), so
+  `inherit` is not a value here.
+- The types are the workload's cloud's, checked before anything is sent (exit 2), as an onboarding checks its candidate:
+  EC2 instance types for an AWS workload, Compute Engine machine types, each named once, for a Google Cloud one. The
+  cloud is the workload's router's, as the manager lists it, and the refusal names the workload: `prod-eu/w-1:
+  --fallback-type: "e2-medium" is not an EC2 instance type such as t3a.medium`. A selection of both clouds takes no
+  list: set it one cloud at a time.
+- It goes alone or with the other settings in one call (`fallbackInstanceTypes` in the body of the same `PUT`), with
+  `--tag`, `--dry-run`, `--yes` and `--json` as they are for them. The line says the list, `prod-eu/w-1: fallback types
+  t3a.medium, m5.large` (`fallback types none`), and what it does to the hibernation when it turns it off: `(hibernate:
+  off: the workload has fallback instance types)`. `--json` prints the manager's answer, whose `settings` say the list
+  back.
+- The manager and the router check it again, and their refusal is printed for its workload (exit 1): the router's
+  problems, a workload written by Terraform (`workload <id> was written by Terraform: set fallback_instance_types in its
+  workload module`), and a router before 0.46.0 (`router <name> is older than 0.46.0: upgrade it to change a workload's
+  fallback types`). A manager that does not know the setting answers it as an unknown one, which the CLI says as
+  `--fallback-type needs a manager later than 0.28.0 (unknown setting fallbackInstanceTypes)`.
+- `workloads show` has the list in its settings, `fallback instance types` (`fallback machine types` for a Google Cloud
+  workload), while the workload has one; `--json` carries `fallbackInstanceTypes`.
 
 ### Joined windows
 
@@ -1505,7 +1533,8 @@ dormeto aws workloads exclude prod-eu/w-2 --reason "under migration" --for 14d -
   - `--database`: a companion RDS instance identifier, or `cluster:<identifier>`, stopped after the application and
     started before it (repeatable);
   - `--fallback-type`: an EC2 instance type, such as `t3a.medium`, tried in order at a wake when AWS has no capacity
-    for the instance's own type (at most 5; for the EC2 instances of a workload);
+    for the instance's own type (at most 5; for the EC2 instances of a workload; `workloads settings --fallback-type`
+    changes the list afterwards);
   - `--set-tag key=value`: a Dormeto tag of the new workload (repeatable). It is `--set-tag`, not `--tag`, which selects
     targets everywhere else;
   - `--hibernate true|false`: hibernation of its EC2 instances (see [Hibernation](#hibernation)); without it the
@@ -2281,7 +2310,7 @@ The onboarding's other flags:
   regional, 310 s classic, 90 s internal, 210 s cross-region internal) is refused, as a wake would always fail; if you set it, give a regional
   load balancer about 250 s or more, and a classic one about 340 s or more.
 - `--wake-mode any|browser`: what wakes the workload, as AWS's; not given, the router's level decides, and behind the global load balancer's policy it is `browser` ([the wake mode](#google-cloud-settings-and-their-levels)). An empty `--wake-mode` is refused (exit 2), as an empty `--load-balancer` or `--gke-cluster` is: a variable with no value would onboard something else.
-- `--fallback-type <machine type>`, repeatable, at most 5 (such as `e2-medium`): the machine types a VM of an unmanaged instance group or of a zonal network endpoint group may run on when its own is out of capacity, as AWS's `--fallback-type`. The router checks them against each VM's zone ([capacity and fallback machine types](#capacity-and-fallback-machine-types)). At the offboarding a VM that still runs on a fallback type is named, one line each (`VM web-1 is on e2-medium, its own is e2-small: it keeps e2-medium until you change it by hand`), as soon as the router answers the offboarding, before the tag bindings go (on stderr under `--json`), and `--json` carries the router's `fallbacks`.
+- `--fallback-type <machine type>`, repeatable, at most 5 (such as `e2-medium`): the machine types a VM of an unmanaged instance group or of a zonal network endpoint group may run on when its own is out of capacity, as AWS's `--fallback-type`. The router checks them against each VM's zone ([capacity and fallback machine types](#capacity-and-fallback-machine-types)); `gcp workloads settings --fallback-type` changes the list afterwards. At the offboarding a VM that still runs on a fallback type is named, one line each (`VM web-1 is on e2-medium, its own is e2-small: it keeps e2-medium until you change it by hand`), as soon as the router answers the offboarding, before the tag bindings go (on stderr under `--json`), and `--json` carries the router's `fallbacks`.
 - `--request-logs`: turns the backend service's request logs on, for the idle check to read ([request logs](#request-logs)).
   Its warning, the offboarding's set-back and the cost are there.
 - `--database <instance>`, repeatable, as on AWS: a Cloud SQL instance of the project that naps with the workload,
@@ -2378,6 +2407,8 @@ waiting page: nothing arrives to wake it in a nap window`, exit 1.
 ```sh
 dormeto gcp workloads settings shop --project my-project --region europe-west1 --idle-minutes 10 --wake-mode browser
 dormeto gcp workloads settings shop shop-eu --project my-project --region europe-west1 --idle-minutes inherit --type inherit
+dormeto gcp workloads settings shop --project my-project --region europe-west1 --fallback-type e2-medium --fallback-type n2-standard-2
+dormeto gcp workloads settings shop --project my-project --region europe-west1 --fallback-type none
 dormeto gcp routers settings --project my-project --region europe-west1 --idle-minutes 30 --no-wake-rules-file rules.json
 dormeto gcp routers settings --project my-project --region europe-west1
 dormeto gcp workloads show shop --project my-project --region europe-west1     # each setting says where it comes from
@@ -2401,11 +2432,13 @@ levels: dormeto gcp routers install --version <this CLI's>`.
 | hibernation | `--hibernate` | `true` or `false` | off with fallback machine types, else the router's, else on |
 | no-wake and wake rules | `--no-wake-rules-file`, `--wake-rules-file` | a JSON list each, at most 20 rules per list and level | none |
 | type | `--type` | a name | from the backends |
+| fallback machine types (the workload's alone, no level) | `--fallback-type` | at most 5 machine types, each once, or `none` | none |
 | idle CPU (a standalone workload's) | `--idle-cpu` | a percent, 0 to 100, or `off` | 5 (a Cloud SQL instance: `off`, and its connections under 1) |
 | idle network (a standalone workload's) | `--idle-network` | bytes a minute in and out, or `off` | `off` |
 | idle metric (a standalone workload's) | `--idle-metric` | a JSON file `{type, filter, aligner, below}`, or `off` | `off` |
 
-`--join-minutes` is the router command's alone; `--dry-run` and `--yes` are on both, as on AWS. Under `--json`, a dry run prints
+`--join-minutes` is the router command's alone; `--dry-run` and `--yes` are on both, as on AWS. `--fallback-type` is the workload
+command's alone ([capacity and fallback machine types](#capacity-and-fallback-machine-types)). Under `--json`, a dry run prints
 `{"dryRun":true,"targets":[…]}` and a declined question `{"confirmed":false,"targets":[…]}` on stdout, and the words on stderr, as on
 AWS. A rules file is a JSON list (`-` for the standard input), which the CLI checks before any call (exit 2). The router checks each
 rule, with AWS's words: a workload whose rules it refuses gets nothing written, its problems are printed, the others go on, and the
@@ -2501,16 +2534,30 @@ A start or a resume that Compute Engine refuses for lack of capacity (`ZONE_RESO
 is tried again within the wake: after 30 s, 60 s, then every 120 s until the wake's deadline, for VMs and managed groups.
 A quota error is never retried this way.
 
-`--fallback-type <machine type>` at the onboarding gives a VM more to try, as on AWS: each VM starts on its own type, and on a
-capacity error the router sets the next type of its own and the list on the stopped VM and starts it again. A suspended VM only
-resumes, as Google changes no type while a VM is suspended. The next stop gives each VM its own type back.
+`--fallback-type <machine type>`, at the onboarding or in `gcp workloads settings` afterwards, gives a VM more to try, as on AWS:
+each VM starts on its own type, and on a capacity error the router sets the next type of its own and the list on the stopped VM and
+starts it again. A suspended VM only resumes, as Google changes no type while a VM is suspended. The next stop gives each VM its own
+type back.
 
 - **Only for VMs of unmanaged instance groups and zonal network endpoint groups.** A managed group is refused,
   `fallback machine types are for VMs of unmanaged instance groups: a managed group's machine type is its template's`, and so
   are the pods of a GKE workload. A list turns hibernation off unless the workload says `true`.
 - **The onboarding checks each type** against each VM: at most 5, none of them the VM's own, each in the VM's zone, with no GPU
   and no local SSD, and of the VM's series or between first and second generation series (N1, F1, G1, N2, N2D, E2, C2, C2D, M1, M2, T2D): any
-  other is refused with Google's rule. The list is set at the onboarding and can't be changed later.
+  other is refused with Google's rule.
+- **Changing the list.** `dormeto gcp workloads settings <id>... --fallback-type <machine type>` (repeatable, at most 5, each named
+  once, in the order given) replaces the workload's list, and `--fallback-type none`, alone, removes it, with the onboarding's
+  checks before any call (exit 2: `--fallback-type: at most 5 (6 given)`, `--fallback-type: "t3a.medium" is not a machine type
+  such as e2-medium`, `--fallback-type: e2-small is named twice`, `--fallback-type: none removes the list: give it alone`). It goes
+  alone or with the workload's other settings in one call (`fallbackInstanceTypes` in the body of the same `PUT`), and `inherit` is
+  not a value: no level holds a list. The router checks each type against the workload's VMs as at the onboarding, whatever its
+  state, and its problems are printed for that workload, the others go on (exit 1). The line says the list, `<router>/<id>: fallback
+  types e2-medium, n2-standard-2` (`fallback types none`), and `(hibernate: off: the workload has fallback instance types)` when the
+  list turns the hibernation off; `--json` prints the controller's answer, whose `settings` say the list back. A VM that runs on a
+  fallback type keeps it until its next stop, also once the list is removed. A router before 0.46.0 answers `settings: unknown
+  setting fallbackInstanceTypes`: the CLI prints it for the first workload, then `A workload's fallback types in its settings need a
+  router of version 0.46.0 or later. Upgrade it with: dormeto gcp routers install --project <project> --region <region> --version
+  <this CLI's>` (`--image <the router's image, 0.46.0 or later>` for a router of your own image), and stops there (exit 1).
 - **The permission.** The router changes a type with `compute.instances.setMachineType`, which `dormeto gcp routers
   install` adds to the role `dormetoRouterBackends`, under its `dormeto=managed` condition: run it again on a router
   installed before. Without it a wake that needs a fallback fails with `the router's role lacks

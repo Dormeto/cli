@@ -1777,6 +1777,7 @@ func (x *run) showStandalone(w workload, raw json.RawMessage) error {
 	} else {
 		d = x.detailsOf(w)
 		d.Kind, d.Resource, d.ResourceMissing = w.Kind, w.Resource, w.ResourceMissing
+		d.FallbackInstanceTypes = w.FallbackInstanceTypes
 	}
 	d.Cloud, d.Account, d.Region = "gcp", x.n.project, x.n.region
 	fmt.Fprint(x.d.Out, d.Text(x.n.managed, x.d.Now().Location()))

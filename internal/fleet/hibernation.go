@@ -185,6 +185,24 @@ func fromText(from string) string {
 	return from
 }
 
+// FallbackTypesWords is a workload's fallback types as a settings change says them, in their order: "fallback types
+// t3a.medium, m5.large", or "fallback types none" for the empty list that removes them.
+func FallbackTypesWords(types []string) string {
+	if len(types) == 0 {
+		return "fallback types none"
+	}
+	return "fallback types " + strings.Join(types, ", ")
+}
+
+// FallbackTypesEffect is what a settings change that sent a fallback list and no hibernate adds to its line, from the
+// answer's hibernation: " (hibernate: off: the workload has fallback instance types)" while the list turns it off, else "".
+func FallbackTypesEffect(h *Hibernation) string {
+	if h == nil || h.Unknown || h.From != "fallback-types" {
+		return ""
+	}
+	return " (hibernate: " + h.Text() + ")"
+}
+
 // unknownText is said for a workload whose router has no value of the manager's yet.
 const unknownText = "off for now: the router has not read the manager's settings yet (naps stop)"
 

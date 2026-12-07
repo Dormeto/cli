@@ -103,6 +103,8 @@ type WorkloadDetails struct {
 		CO2Kg     float64 `json:"co2Kg"`
 		Estimated int     `json:"estimated"`
 	} `json:"energy"`
+	// Its fallback instance types (machine types on Google Cloud), in the order a wake tries them; absent when it has none.
+	FallbackInstanceTypes []string `json:"fallbackInstanceTypes"`
 }
 
 // monthHours is the hours of a month the dashboard prices a saving by.
@@ -216,8 +218,17 @@ func (d WorkloadDetails) settingsText(more [][2]string) string {
 		{"wake timeout", from("wakeTimeoutSeconds", n(s.WakeTimeoutSeconds, func(v int) string { return Seconds(v) }))},
 		{"held requests", from("maxHolders", n(s.MaxHolders, func(v int) string { return fmt.Sprintf("≤ %d", v) }))},
 		{"retry after a failed wake", from("failedRetrySeconds", n(s.FailedRetrySeconds, func(v int) string { return Seconds(v) }))},
-		{"hibernate", hibernate}, {"hibernate readiness", instances},
+		{"hibernate", hibernate}, {"hibernate readiness", instances}, d.fallbackTypesRow(),
 	}, more...)))
+}
+
+// fallbackTypesRow is the workload's fallback types as the manager's view carries them, by their cloud's name; no row for none.
+func (d WorkloadDetails) fallbackTypesRow() [2]string {
+	label := "fallback instance types"
+	if d.Cloud == "gcp" {
+		label = "fallback machine types"
+	}
+	return [2]string{label, strings.Join(d.FallbackInstanceTypes, ", ")}
 }
 
 // sourceText is a level in a few words, as the dashboard says it.
@@ -820,7 +831,7 @@ func (d WorkloadDetails) standaloneText(router string, loc *time.Location) strin
 		{"idle CPU", from("idleCpuPercent", thresholdText(s.IdleCPUPercent, "%"))},
 		{"idle network", from("idleNetworkBytes", thresholdText(s.IdleNetworkBytes, " bytes a minute"))},
 		{"idle metric", from("idleMetric", metricText(s.IdleMetric))},
-		{"hibernate", hibernate}, {"hibernate readiness", instances},
+		{"hibernate", hibernate}, {"hibernate readiness", instances}, d.fallbackTypesRow(),
 	})))
 	var signals [][2]string
 	for _, sig := range d.Idle {

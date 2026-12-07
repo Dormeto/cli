@@ -66,7 +66,7 @@ func (x *run) workloadsSettings() error {
 		return &stop{2, "name at least one workload, as the argument"}
 	}
 	if len(x.r.Levels) == 0 {
-		return &stop{2, "give --hibernate, --type or a setting"}
+		return &stop{2, "give --hibernate, --type, --fallback-type or a setting"}
 	}
 	if err := x.require("workloads"); err != nil {
 		return err
@@ -106,6 +106,11 @@ func (x *run) workloadsSettings() error {
 			}
 			fmt.Fprintf(x.d.Err, "%s: %s\n", targets[i], refusal(err))
 			failed = true
+			if _, listed := x.r.Levels[fallbackTypesKey]; listed && fallbackRouterTooOld(err) {
+				// The router is every workload's: said once, and the run ends there.
+				fmt.Fprintln(x.d.Err, x.fallbackRouterHint())
+				break
+			}
 			continue
 		}
 		answers[targets[i]] = raw
@@ -116,6 +121,8 @@ func (x *run) workloadsSettings() error {
 		line := fmt.Sprintf("%s: %s", targets[i], said)
 		if _, ok := x.r.Levels["hibernate"]; ok && a.Hibernation != nil {
 			line += " (effective: " + a.Hibernation.Text() + ")"
+		} else if _, listed := x.r.Levels[fallbackTypesKey]; !ok && listed {
+			line += fleet.FallbackTypesEffect(a.Hibernation)
 		}
 		fmt.Fprintln(x.textOut(), line)
 	}
@@ -141,14 +148,35 @@ func hibernateWord(v any) string {
 	return "inherit"
 }
 
-// workloadSaid says what a workload's flags set: "hibernate to on, its settings, type batch".
+// fallbackTypesKey is a workload's fallback machine types in the body of its settings, under AWS's name: no setting of the
+// levels, a list as its onboarding takes it, an empty one removing them.
+const fallbackTypesKey = "fallbackInstanceTypes"
+
+// fallbackSettingRouter is the first router whose settings take a workload's fallback types.
+const fallbackSettingRouter = "0.46.0"
+
+// fallbackRouterTooOld tells that a refusal comes from a router too old for a workload's fallback types in its settings:
+// it answers them as an unknown setting.
+func fallbackRouterTooOld(err error) bool {
+	var e *gcp.Error
+	return errors.As(err, &e) && e.Code == http.StatusBadRequest && strings.Contains(e.Message, "unknown setting "+fallbackTypesKey)
+}
+
+// fallbackRouterHint is what follows that refusal: the version the setting needs and the install that brings it, as an
+// older router's recurrences are said.
+func (x *run) fallbackRouterHint() string {
+	return fmt.Sprintf("A workload's fallback types in its settings need a router of version %s or later. Upgrade it with: %s",
+		fallbackSettingRouter, x.installCommand("--project "+x.n.project+" --region "+x.n.region, "<the router's image, "+fallbackSettingRouter+" or later>"))
+}
+
+// workloadSaid says what a workload's flags set: "hibernate to on, its settings, type batch, fallback types e2-medium".
 func workloadSaid(levels map[string]any) string {
 	var words []string
 	if v, ok := levels["hibernate"]; ok {
 		words = append(words, "hibernate to "+hibernateWord(v))
 	}
 	for k := range levels {
-		if k != "hibernate" && k != "type" {
+		if k != "hibernate" && k != "type" && k != fallbackTypesKey {
 			words = append(words, "its settings")
 			break
 		}
@@ -159,6 +187,10 @@ func workloadSaid(levels map[string]any) string {
 		} else {
 			words = append(words, "type inherit")
 		}
+	}
+	if v, ok := levels[fallbackTypesKey]; ok {
+		types, _ := v.([]string)
+		words = append(words, fleet.FallbackTypesWords(types))
 	}
 	return strings.Join(words, ", ")
 }

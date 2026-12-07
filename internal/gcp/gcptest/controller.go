@@ -528,8 +528,10 @@ func (s *Server) pause(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 // workloadSettings serves PUT /v1/workloads/<id>/settings: the flat body is merged into the workload's settings (a null removes
-// the key); SettingsProblem, when set, refuses it with a 400 saying it. The answer is the router's: the settings written, the
-// hibernation and what resolves.
+// the key); SettingsProblem, when set, refuses it with a 400 saying it. Its fallbackInstanceTypes are no setting of the levels
+// (router 0.46.0): the list is the workload's own field, which its Workload answers while it has some, an empty one removing
+// it; ControllerBeforeFallbackSetting refuses it as a router before it does. The answer is the router's: the settings written,
+// the hibernation (off with a list, unless the workload says) and what resolves.
 func (s *Server) workloadSettings(w http.ResponseWriter, r *http.Request, id string) {
 	var in map[string]any
 	body, _ := io.ReadAll(r.Body)
@@ -538,6 +540,11 @@ func (s *Server) workloadSettings(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 	delete(in, "by")
+	types, listed := in["fallbackInstanceTypes"]
+	if listed && s.ControllerBeforeFallbackSetting {
+		controllerFail(w, 400, "bad-request", "settings: unknown setting fallbackInstanceTypes")
+		return
+	}
 	if s.WorkloadDocs[id] == nil {
 		s.WorkloadDocs[id] = map[string]any{}
 	}
@@ -546,14 +553,24 @@ func (s *Server) workloadSettings(w http.ResponseWriter, r *http.Request, id str
 		stored = map[string]any{}
 	}
 	for k, v := range in {
-		if v == nil {
+		switch {
+		case k == "fallbackInstanceTypes":
+		case v == nil:
 			delete(stored, k)
-		} else {
+		default:
 			stored[k] = v
 		}
 	}
 	s.WorkloadDocs[id]["ownSettings"] = stored
+	if list, _ := types.([]any); len(list) > 0 {
+		s.WorkloadDocs[id]["fallbackInstanceTypes"] = list
+	} else if listed {
+		delete(s.WorkloadDocs[id], "fallbackInstanceTypes")
+	}
 	hibernation := map[string]any{"hibernate": false, "from": "default"}
+	if list, _ := s.WorkloadDocs[id]["fallbackInstanceTypes"].([]any); len(list) > 0 {
+		hibernation = map[string]any{"hibernate": false, "from": "fallback-types"}
+	}
 	if h, ok := stored["hibernate"].(bool); ok {
 		hibernation = map[string]any{"hibernate": h, "from": "workload"}
 	}

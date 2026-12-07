@@ -49,6 +49,7 @@ func gcpLevelFlagsHelp(cmd *cobra.Command, levels *levelFlags) {
 func newGcpWorkloadsSettings(run gcpRun, version string) *cobra.Command {
 	var f gcpFlags
 	var hibernate, kind string
+	var fallbacks []string
 	var levels *levelFlags
 	var ids []string
 	var body map[string]any
@@ -59,7 +60,13 @@ func newGcpWorkloadsSettings(run gcpRun, version string) *cobra.Command {
 			"--idle-cpu, --idle-network and --idle-metric, Google Cloud's metric shape) and its --type (a name, or inherit),\n"+
 			"inherit giving each back to its router, then its type's. --wait-seconds, --max-holders and --drain-seconds are 0 on\n"+
 			"Google Cloud, so any value is refused; inherit is accepted. --wake-mode any is passed on: the router decides by the\n"+
-			"workload's load balancer. Several workloads are confirmed on a terminal (--yes without one; --dry-run says each request). A refusal is printed for that workload, the others go on (exit 1). A router without the settings levels says so, with the version to install.",
+			"workload's load balancer. --fallback-type sets the machine types its VMs are tried on, in order, when a wake finds no\n"+
+			"capacity for their own, as at its onboarding: repeatable, at most 5, each named once (exit 2 before any call); the\n"+
+			"router checks each against the workload's VMs, and refuses a managed group's and GKE pods'. The list given replaces\n"+
+			"the workload's; none, alone, removes it; no level holds one, so inherit is not a value. A list turns the hibernation\n"+
+			"off unless the workload says true. Routers 0.46.0 and later: an older one says the list is an unknown setting, and the\n"+
+			"command adds the version it needs and the install to run.\n"+
+			"Several workloads are confirmed on a terminal (--yes without one; --dry-run says each request). A refusal is printed for that workload, the others go on (exit 1). A router without the settings levels says so, with the version to install.",
 		&f, []string{"project", "region"}, version, func(ctx context.Context, d gcponboard.Deps, r gcponboard.Request) int {
 			r.IDs, r.Levels = ids, body
 			return run(ctx, d, r)
@@ -103,8 +110,19 @@ func newGcpWorkloadsSettings(run gcpRun, version string) *cobra.Command {
 				err = usagef("--type: give a type's name (lower-case letters, digits and hyphens) or inherit")
 			}
 		}
+		if err == nil && c.Flags().Changed("fallback-type") {
+			var types []string
+			if types, err = settingsFallbackTypes(fallbacks); err == nil {
+				if cerr := gcponboard.CheckFallbackTypes(types); cerr != nil { // the onboarding's check, in its words
+					err = usagef("%v", cerr)
+				}
+			}
+			if err == nil {
+				body["fallbackInstanceTypes"] = types
+			}
+		}
 		if err == nil && len(body) == 0 {
-			err = usagef("give --hibernate, --type or a setting")
+			err = usagef("give --hibernate, --type, --fallback-type or a setting")
 		}
 		if err != nil {
 			return finish(c, err)
@@ -114,6 +132,7 @@ func newGcpWorkloadsSettings(run gcpRun, version string) *cobra.Command {
 	gcpRouterFlags(cmd, &f)
 	cmd.Flags().StringVar(&hibernate, "hibernate", "", "true, false, or inherit (the router's)")
 	cmd.Flags().StringVar(&kind, "type", "", "a type's name, or inherit (its backends')")
+	cmd.Flags().StringArrayVar(&fallbacks, "fallback-type", nil, settingsFallbackHelp)
 	cmd.Flags().BoolVar(&f.dryRun, "dry-run", false, dryRunUsage)
 	cmd.Flags().BoolVar(&f.yes, "yes", false, yesSeveral)
 	return cmd

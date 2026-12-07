@@ -225,6 +225,8 @@ type writeCommand struct {
 	always  bool // ask even for one target (offboard, exclude)
 	// wording, when set, words what is asked after the targets are known (the clouds of their routers).
 	wording func(ctx context.Context, api *fleet.Client, targets []fleet.Target, question string) string
+	// check, when set, refuses the run once the targets are known, before anything is asked or sent (a dry run too).
+	check func(ctx context.Context, api *fleet.Client, targets []fleet.Target) error
 }
 
 func (w *writeCommand) bindShared(cmd *cobra.Command) {
@@ -266,6 +268,11 @@ func (w *writeCommand) run(c *cobra.Command, args []string, question string, act
 		}
 		if len(targets) == 0 { // none resolved, a router did not answer: act on none, so that --json prints its empty shape
 			return report(act(ctx, api, nil))
+		}
+		if w.check != nil {
+			if err := w.check(ctx, api, targets); err != nil {
+				return report(err)
+			}
 		}
 		if w.wording != nil && !w.dryRun && !w.yes { // the routers are read only to word a question
 			question = w.wording(ctx, api, targets, question)

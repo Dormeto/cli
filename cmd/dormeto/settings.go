@@ -282,19 +282,25 @@ func newWorkloadsSettings(f *fleetFlags, deps fleetDeps) *cobra.Command {
 	w := &writeCommand{f: f, deps: deps}
 	var (
 		hibernate, kind string
+		fallbacks       []string
 		asJSON          bool
 		levels          *levelFlags
 	)
 	cmd := &cobra.Command{
-		Use:   "settings (<router>/<workload>... | --tag k=v...) [--hibernate true|false|inherit] [--type <name>|inherit] [--idle-minutes <minutes>|inherit] ...",
+		Use:   "settings (<router>/<workload>... | --tag k=v...) [--hibernate true|false|inherit] [--type <name>|inherit] [--fallback-type <type>|none]... [--idle-minutes <minutes>|inherit] ...",
 		Short: "Set the settings of workloads",
 		Long: "Set whether the workloads hibernate when they nap, as each cloud does it. AWS: EC2 instances launched with\n" +
 			"hibernation are hibernated, not stopped. Google Cloud: VMs are suspended, not stopped. Give true or false for\n" +
-			"the workload, inherit to follow its router's setting, then the manager's. On AWS, a workload with fallback\n" +
-			"instance types does not hibernate unless it is set true on the workload itself (a hibernated instance cannot\n" +
-			"change type). Its own workload settings (--idle-minutes, --wait-seconds, --drain-seconds, --wake-timeout-seconds,\n" +
-			"--max-holders, --failed-retry-seconds, --wake-mode and the rules files) and --type (a custom or built-in type),\n" +
-			"inherit giving each back to its type, its router, then the organization (routers 0.37.0 and later). A workload\n" +
+			"the workload, inherit to follow its router's setting, then the manager's. A workload with fallback types\n" +
+			"(--fallback-type) does not hibernate unless it is set true on the workload itself (a hibernated instance and a\n" +
+			"suspended VM cannot change type). Its own workload settings (--idle-minutes, --wait-seconds, --drain-seconds,\n" +
+			"--wake-timeout-seconds, --max-holders, --failed-retry-seconds, --wake-mode and the rules files) and --type (a custom\n" +
+			"or built-in type), inherit giving each back to its type, its router, then the organization (routers 0.37.0 and\n" +
+			"later). --fallback-type sets the types its instances or VMs are tried on, in order, when a wake finds no capacity\n" +
+			"for their own, as at its onboarding: repeatable, at most 5, EC2 instance types for an AWS workload (t3a.medium),\n" +
+			"Compute Engine machine types, each named once, for a Google Cloud one (e2-medium), refused before anything is sent\n" +
+			"when they are not (exit 2). The list given replaces the workload's; none, alone, removes it; no level holds one, so\n" +
+			"inherit is not a value (routers 0.46.0 and later: the manager says an older one must be upgraded). A workload\n" +
 			"written by Terraform is refused (set them in its workload module); a refusal is printed for that workload, the\n" +
 			"others go on (exit 1). Several targets are confirmed on a terminal. Needs an operator.",
 		SilenceErrors: true,
@@ -305,6 +311,7 @@ func newWorkloadsSettings(f *fleetFlags, deps fleetDeps) *cobra.Command {
 		err := w.targets.check(args, false)
 		body := map[string]any{}
 		var words []string
+		var types []string
 		if err == nil && c.Flags().Changed("hibernate") {
 			var value *bool
 			if value, err = parseHibernate(hibernate, true); err == nil {
@@ -335,11 +342,27 @@ func newWorkloadsSettings(f *fleetFlags, deps fleetDeps) *cobra.Command {
 				err = usagef("--type: give a type's name (lower-case letters, digits and hyphens) or inherit")
 			}
 		}
+		listed := c.Flags().Changed("fallback-type")
+		if err == nil && listed {
+			if types, err = settingsFallbackTypes(fallbacks); err == nil {
+				err = checkFallbackTypes(types)
+			}
+			if err == nil {
+				body["fallbackInstanceTypes"] = types
+				words = append(words, fleet.FallbackTypesWords(types))
+			}
+		}
 		if err == nil && len(body) == 0 {
-			err = usagef("give --hibernate, --type or a setting")
+			err = usagef("give --hibernate, --type, --fallback-type or a setting")
 		}
 		if err != nil {
 			return finish(c, err)
+		}
+		w.check = nil
+		if len(types) > 0 { // a list to set: its types are its workload's cloud's
+			w.check = func(ctx context.Context, api *fleet.Client, targets []fleet.Target) error {
+				return checkTargetsFallbackTypes(ctx, api, targets, types)
+			}
 		}
 		said := strings.Join(words, ", ")
 		return w.run(c, args, "Set "+said+" for %s?",
@@ -347,6 +370,9 @@ func newWorkloadsSettings(f *fleetFlags, deps fleetDeps) *cobra.Command {
 				_, err := applyAnswers(ctx, c, targets, asJSON, func(t fleet.Target) (string, json.RawMessage, error) {
 					var raw json.RawMessage
 					if err := api.Put(ctx, t.Path("/settings"), body, &raw); err != nil {
+						if listed {
+							err = needsFallbackManager(err)
+						}
 						return "", nil, needsManager019(err)
 					}
 					var a struct {
@@ -356,6 +382,8 @@ func newWorkloadsSettings(f *fleetFlags, deps fleetDeps) *cobra.Command {
 					line := fmt.Sprintf("%s: %s", t, said)
 					if _, ok := body["hibernate"]; ok && a.Hibernation != nil {
 						line += " (effective: " + a.Hibernation.Text() + ")"
+					} else if !ok && listed {
+						line += fleet.FallbackTypesEffect(a.Hibernation)
 					}
 					return line + "\n", raw, nil
 				})
@@ -365,6 +393,47 @@ func newWorkloadsSettings(f *fleetFlags, deps fleetDeps) *cobra.Command {
 	w.bindShared(cmd)
 	cmd.Flags().StringVar(&hibernate, "hibernate", "", "true, false, or inherit (the router's, then the manager's)")
 	cmd.Flags().StringVar(&kind, "type", "", "a type's name, or inherit (its tags', then its backends')")
+	cmd.Flags().StringArrayVar(&fallbacks, "fallback-type", nil, settingsFallbackHelp)
 	bindJSON(cmd, &asJSON)
 	return cmd
+}
+
+// fallbackManagerBefore is the last manager whose workload settings refuse fallbackInstanceTypes as an unknown setting.
+const fallbackManagerBefore = "0.28.0"
+
+// needsFallbackManager says what a manager that does not know a workload's fallback types in its settings answers them:
+// a 400 naming the setting as unknown (a manager that knows it says a router too old for it itself, a 409).
+func needsFallbackManager(err error) error {
+	var ae *fleet.APIError
+	if errors.As(err, &ae) && ae.Status == http.StatusBadRequest && strings.Contains(ae.Message, "unknown setting fallbackInstanceTypes") {
+		return fmt.Errorf("--fallback-type needs a manager later than %s (%s)", fallbackManagerBefore, ae.Message)
+	}
+	return err
+}
+
+// checkTargetsFallbackTypes refuses (exit 2) a fallback list that is not of a target's cloud, with the onboarding's check
+// and words after the workload it does not fit: the cloud is its router's, as the manager lists it. A router the manager
+// does not list, or routers that cannot be read, are left to the manager's own check.
+func checkTargetsFallbackTypes(ctx context.Context, api *fleet.Client, targets []fleet.Target, types []string) error {
+	var rs fleet.Routers
+	if err := api.Get(ctx, "/routers", nil, &rs); err != nil {
+		if ctx.Err() != nil {
+			return err
+		}
+		return nil
+	}
+	cloud := map[string]string{}
+	for _, r := range rs.Rows {
+		cloud[r.Name] = fleet.CloudName(r.Cloud)
+	}
+	for _, t := range targets {
+		of, known := cloud[t.Router]
+		if !known || (of != "aws" && of != "gcp") {
+			continue
+		}
+		if err := checkFallbackTypesOf(of == "gcp", types); err != nil {
+			return usagef("%s: %v", t, err)
+		}
+	}
+	return nil
 }

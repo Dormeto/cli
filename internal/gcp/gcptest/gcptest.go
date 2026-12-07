@@ -169,6 +169,9 @@ type Server struct {
 	ControllerBeforeSettings bool
 	SettingsProblem          string
 	RouterLevel              map[string]any
+	// ControllerBeforeFallbackSetting plays a router before 0.46.0: a workload's settings refuse fallbackInstanceTypes as an
+	// unknown setting (400), and take the others.
+	ControllerBeforeFallbackSetting bool
 	// ControllerBeforeWaitingPage plays a router before G5's page: no route for the waiting page. CustomPagesOff plays the router's
 	// custom pages switch off: a custom page is refused, and one stored answers with the not-served warning. WaitingPages are the
 	// documents by level (a workload's ID, or "router"); the fake answers with AWS's shape, effective being the default page's.
