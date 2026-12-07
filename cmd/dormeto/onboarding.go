@@ -333,15 +333,16 @@ func newWorkloadsOffboard(f *fleetFlags, deps fleetDeps) *cobra.Command {
 			"not come fails at its wait for it; --force offboards it anyway and leaves its backends down: with it a workload\n" +
 			"that is not awake is not woken, the router removes what the onboarding added, and the backends left down, what\n" +
 			"their owner puts back and the instances still on a fallback type are listed (an awake one is offboarded as\n" +
-			"without it). --force passes no wake or nap in flight: a workload still WAKING or NAPPING is refused, with or\n" +
-			"without it, until that ends. It needs a manager later than 0.28.0: its version is read before anything is\n" +
-			"sent, and --force goes to none whose version is not recognised as later (an older one would ignore it and\n" +
-			"wake the workload); the first workload's operation is started alone, and the others are not started if it\n" +
-			"did not take it. On AWS it needs a router of 0.46.0 or later, which the manager says. It is always confirmed\n" +
-			"on a terminal (--yes without one; --dry-run says each request and sends nothing). A workload another\n" +
-			"operation holds is refused with that operation's id, the others go on (exit 1). --no-wait only starts them;\n" +
-			"Ctrl-C and --timeout stop following, the operations go on in the manager: `dormeto aws operations watch <id>`.\n" +
-			"Needs an operator.",
+			"without it). What the router could not give back, or what is to put back, is printed with a ! and the command\n" +
+			"exits 1: it is yours to change, as the workload is offboarded and no rerun reaches it. --force passes no wake or\n" +
+			"nap in flight: a workload still WAKING or NAPPING is refused, with or without it, until that ends. It needs a\n" +
+			"manager later than 0.28.0: its version is read before anything is sent, and --force goes to none whose version\n" +
+			"is not recognised as later (an older one would ignore it and wake the workload); the first workload's operation\n" +
+			"is started alone, and the others are not started if it did not take it. On AWS it needs a router of 0.46.0 or\n" +
+			"later, which the manager says. It is always confirmed on a terminal (--yes without one; --dry-run says each\n" +
+			"request and sends nothing). A workload another operation holds is refused with that operation's id, the others\n" +
+			"go on (exit 1). --no-wait only starts them; Ctrl-C and --timeout stop following, the operations go on in the\n" +
+			"manager: `dormeto aws operations watch <id>`. Needs an operator.",
 		SilenceErrors: true,
 		RunE: func(c *cobra.Command, args []string) error {
 			err := wait.check()
@@ -393,6 +394,9 @@ func newWorkloadsOffboard(f *fleetFlags, deps fleetDeps) *cobra.Command {
 					}
 				}
 				ops, err := runOperations(ctx, c, deps, items, concurrency, wait)
+				if notGivenBack(c, ops) && err == nil {
+					err = exitCode(1)
+				}
 				return printStarted(c, asJSON, ops, err)
 			})
 		},
@@ -728,6 +732,21 @@ func (g *forceGate) stop(label string) {
 func (g *forceGate) tell() {
 	close(g.changed)
 	g.changed = make(chan struct{})
+}
+
+// notGivenBack ends a run of offboardings as `dormeto gcp workloads offboard` ends its own: for each workload offboarded
+// whose router could not give something back (the operation's result has a notGivenBack sentence: on AWS, what the owner
+// of a backend left down puts back), the closing sentence on stderr, in the operations' order, and true: the exit is 1.
+// Backends left down with nothing not given back end 0, there as here.
+func notGivenBack(c *cobra.Command, ops []fleet.Operation) bool {
+	some := false
+	for _, op := range ops {
+		if op.Status == "succeeded" && len(op.Offboarded().NotGivenBack) > 0 {
+			fmt.Fprintln(c.ErrOrStderr(), fleet.NotGivenBackEnd(op.TargetText()))
+			some = true
+		}
+	}
+	return some
 }
 
 // offboardSaid is what follows the line of an offboarding's end. Succeeded: what it left as it was, each line under it

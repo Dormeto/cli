@@ -1315,7 +1315,7 @@ func (x *run) offboard() error {
 		return x.ended("Run the same command again to finish what is not removed.")
 	}
 	if len(forced.NotGivenBack) > 0 {
-		return x.ended(fmt.Sprintf("What the router could not give back is yours to change: workload %s is offboarded, and no rerun reaches it.", id))
+		return x.ended(fleet.NotGivenBackEnd(id))
 	}
 	return nil
 }

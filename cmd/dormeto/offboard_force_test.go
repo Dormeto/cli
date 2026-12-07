@@ -118,8 +118,14 @@ const (
 		`"result":{"left":[{"kind":"instance","id":"i-0aaa","hibernated":false},{"kind":"rds-instance","id":"shop-db"}],"notGivenBack":["instance i-0aaa is stopped: start it","RDS instance shop-db is stopped: start it"],"fallbacks":[{"instance":"i-0aaa","from":"t3.medium","to":"t3a.medium"}]}`
 	foLeftGoogle = `"status":"succeeded",` + foTimes + `,"steps":[],"result":{"left":[{"kind":"instance","id":"vm-1","location":"europe-west2-b"},{"kind":"asg","id":"mig-r","location":"europe-west2"},{"kind":"cloudsql-instance","id":"db-1"}],` +
 		`"notGivenBack":["autoscaler mig-z (europe-west2-b) is still off: set its mode back to ON"],"fallbacks":[{"instance":"vm-1","from":"e2-small","to":"e2-medium"}]}`
+	foLeftOnly   = `"status":"succeeded",` + foTimes + `,"steps":[],"result":{"left":[{"kind":"instance","id":"vm-1","location":"europe-west2-b"}]}`
 	foUnrecorded = `"status":"succeeded",` + foTimes + `,"steps":[],"result":{"left":[],"notGivenBack":["what the nap of w-1 stopped is not recorded: see which of its backends and databases run, and at which size"]}`
 )
+
+// foYours is the closing sentence of an offboarding whose router could not give something back, the gcp subtree's.
+func foYours(workload string) string {
+	return "What the router could not give back is yours to change: workload " + workload + " is offboarded, and no rerun reaches it.\n"
+}
 
 func foFailed(step, text string) string {
 	return fmt.Sprintf(`"status":"failed","error":%q,"steps":[{"name":"locate","status":"done"},{"name":%q,"status":"failed","detail":%q}]`, step+": "+text, step, text)
@@ -249,7 +255,7 @@ func TestOffboardForceSaysWhatWasLeftDown(t *testing.T) {
 		"  ! instance i-0aaa is stopped: start it\n" +
 		"  ! RDS instance shop-db is stopped: start it\n" +
 		"  instance i-0aaa is on t3a.medium, its own is t3.medium: it keeps t3a.medium until you change it by hand\n"
-	if r.exit != 0 || r.stdout != want {
+	if r.exit != 1 || r.stdout != want || !strings.HasSuffix(r.stderr, "\n"+foYours("prod-eu/w-1")) {
 		t.Errorf("AWS: exit %d, stdout %q, want %q, stderr %q", r.exit, r.stdout, want, r.stderr)
 	}
 	if !strings.Contains(r.stderr, "– pause (skipped)") || !strings.Contains(r.stderr, "– wait awake (skipped)") {
@@ -263,20 +269,26 @@ func TestOffboardForceSaysWhatWasLeftDown(t *testing.T) {
 		"  left down: instance vm-1 (europe-west2-b), asg mig-r (europe-west2), cloudsql-instance db-1\n" +
 		"  ! autoscaler mig-z (europe-west2-b) is still off: set its mode back to ON\n" +
 		"  VM vm-1 is on e2-medium, its own is e2-small: it keeps e2-medium until you change it by hand\n"
-	if r.exit != 0 || r.stdout != want {
+	if r.exit != 1 || r.stdout != want || r.stderr != foYours("gcp-dev/g-1") {
 		t.Errorf("Google Cloud: exit %d, stdout %q, want %q, stderr %q", r.exit, r.stdout, want, r.stderr)
+	}
+	// Backends left down and nothing the router could not give back: exit 0 and no closing sentence, as the gcp subtree's.
+	a = &foAPI{ended: map[string]string{"g-1": foLeftOnly}}
+	r = runFO(t, a, nil, "gcp-dev/g-1", "--force", "--yes")
+	if want := "✓ gcp-dev/g-1: offboard succeeded in 42s\n  left down: instance vm-1 (europe-west2-b)\n"; r.exit != 0 || !strings.HasSuffix(r.stdout, want) || r.stderr != "" {
+		t.Errorf("left only: exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
 	}
 	// A nap that recorded nothing: the router's one sentence, and no list.
 	a = &foAPI{ended: map[string]string{"w-1": foUnrecorded}}
 	r = runFO(t, a, nil, "prod-eu/w-1", "--force", "--yes")
-	if want := "✓ prod-eu/w-1: offboard succeeded in 42s\n  ! what the nap of w-1 stopped is not recorded: see which of its backends and databases run, and at which size\n"; r.exit != 0 || !strings.HasSuffix(r.stdout, want) || strings.Contains(r.stdout, "left down") {
-		t.Errorf("unrecorded: exit %d, stdout %q", r.exit, r.stdout)
+	if want := "✓ prod-eu/w-1: offboard succeeded in 42s\n  ! what the nap of w-1 stopped is not recorded: see which of its backends and databases run, and at which size\n"; r.exit != 1 || !strings.HasSuffix(r.stdout, want) || strings.Contains(r.stdout, "left down") || r.stderr != foYours("prod-eu/w-1") {
+		t.Errorf("unrecorded: exit %d, stdout %q, stderr %q", r.exit, r.stdout, r.stderr)
 	}
-	// One found awake, and an offboarding without force, leave nothing: the line alone.
+	// One found awake, and an offboarding without force, leave nothing: the line alone, exit 0.
 	for _, args := range [][]string{{"--force"}, {}} {
 		a = &foAPI{}
 		r = runFO(t, a, nil, append([]string{"prod-eu/w-1", "--yes"}, args...)...)
-		if r.exit != 0 || !strings.HasSuffix(r.stdout, "offboard succeeded in 0s\n") {
+		if r.exit != 0 || !strings.HasSuffix(r.stdout, "offboard succeeded in 0s\n") || strings.Contains(r.stderr, "yours to change") {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, r.exit, r.stdout, r.stderr)
 		}
 	}
@@ -287,9 +299,19 @@ func TestOffboardForceSaysWhatWasLeftDown(t *testing.T) {
 		"✓ prod-eu/w-1: offboard succeeded in 42s\n  left down: instance i-0aaa, rds-instance shop-db\n  ! instance i-0aaa is stopped: start it\n",
 		"✓ gcp-dev/g-1: offboard succeeded in 42s\n  left down: instance vm-1 (europe-west2-b), asg mig-r (europe-west2), cloudsql-instance db-1\n  ! autoscaler mig-z",
 	} {
-		if r.exit != 0 || !strings.Contains(r.stdout, block) {
+		if r.exit != 1 || !strings.Contains(r.stdout, block) {
 			t.Errorf("several: exit %d, stdout %q lacks %q", r.exit, r.stdout, block)
 		}
+	}
+	// Each one's closing sentence, at the end, in the targets' order.
+	if want := foYours("prod-eu/w-1") + foYours("gcp-dev/g-1"); !strings.HasSuffix(r.stderr, want) {
+		t.Errorf("several: stderr %q, want it to end with %q", r.stderr, want)
+	}
+	// One that left something and one that failed: both said, exit 1.
+	a = &foAPI{ended: map[string]string{"w-1": foLeftAWS, "w-2": foFailed("offboard", "cannot offboard w-2: it is WAKING, try again once it is done")}}
+	r = runFO(t, a, nil, "prod-eu/w-1", "prod-eu/w-2", "--force", "--yes")
+	if r.exit != 1 || !strings.HasSuffix(r.stderr, foYours("prod-eu/w-1")) || !strings.Contains(r.stderr, "✗ prod-eu/w-2: offboard failed at offboard") {
+		t.Errorf("one left, one failed: exit %d, stderr %q", r.exit, r.stderr)
 	}
 }
 
@@ -302,7 +324,7 @@ func TestOffboardForceJSONCarriesTheResult(t *testing.T) {
 		Result fleet.OffboardResult
 		Steps  []fleet.OperationStep
 	}
-	if err := json.Unmarshal([]byte(r.stdout), &ops); err != nil || r.exit != 0 || len(ops) != 1 {
+	if err := json.Unmarshal([]byte(r.stdout), &ops); err != nil || r.exit != 1 || len(ops) != 1 || !strings.HasSuffix(r.stderr, "\n"+foYours("prod-eu/w-1")) {
 		t.Fatalf("exit %d, %v, stdout %q, stderr %q", r.exit, err, r.stdout, r.stderr)
 	}
 	want := fleet.OffboardResult{Left: []fleet.LeftBackend{{Kind: "instance", ID: "i-0aaa"}, {Kind: "rds-instance", ID: "shop-db"}},
@@ -417,6 +439,11 @@ func TestBothWorkloadsOffboardHaveForce(t *testing.T) {
 			}
 		}
 	}
+	// What could not be given back ends the aws command as it ends the gcp one: exit 1.
+	out, _, _ := executed(t, build{}, "aws", "workloads", "offboard", "--help")
+	if flat := strings.Join(strings.Fields(out), " "); !strings.Contains(flat, "is printed with a ! and the command exits 1: it is yours to change, as the workload is offboarded and no rerun reaches it") {
+		t.Errorf("the aws help does not say the exit of what is not given back:\n%s", flat)
+	}
 	// No other command of the manager's starts an offboarding.
 	for _, command := range [][]string{{"aws", "workloads", "exclude"}, {"aws", "routers", "uninstall"}} {
 		if _, errs, code := executed(t, build{}, append(command, "--force", "--help")...); code != 2 || !strings.Contains(errs, "unknown flag: --force") {
@@ -439,6 +466,8 @@ func TestTheDocsSayTheForcedOffboardingInTheCodesWords(t *testing.T) {
 			strings.TrimSuffix(forceUnknownManagerText("missing").Error(), ": nothing sent"),
 			fmt.Sprintf(offboardForcedQuestion, "1 workload"),
 			fleet.OfferForce,
+			fleet.NotGivenBackEnd("<router>/<workload>"),
+			"is printed with a `!` and the command exits 1: it is yours to change, as the workload is offboarded and no rerun reaches it",
 			"`left down: instance i-0aaa, rds-instance shop-db`", "`! instance i-0aaa is stopped: start it`",
 			"`instance i-0aaa is on t3a.medium, its own is t3.medium: it keeps t3a.medium until you change it by hand`",
 			"router <name> is older than 0.46.0: upgrade it to offboard with force",

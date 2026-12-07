@@ -364,3 +364,8 @@ func (r OffboardResult) Lines(cloud string) []string {
 	}
 	return lines
 }
+
+// NotGivenBackEnd is what ends, with exit 1, an offboarding whose router could not give something back, on both subtrees.
+func NotGivenBackEnd(workload string) string {
+	return fmt.Sprintf("What the router could not give back is yours to change: workload %s is offboarded, and no rerun reaches it.", workload)
+}

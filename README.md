@@ -1583,10 +1583,15 @@ dormeto aws workloads exclude prod-eu/w-2 --reason "under migration" --for 14d -
     (`! instance i-0aaa is stopped: start it`, an Auto Scaling group's sizes and processes, an ECS service's desired count,
     or the one sentence of a nap that recorded nothing; for a Google Cloud workload what its router could not give back),
     then each instance still on a fallback type (`instance i-0aaa is on t3a.medium, its own is t3.medium: it keeps
-    t3a.medium until you change it by hand`, `VM …` on Google Cloud). The workload is offboarded and Dormeto no longer
-    reaches it: they are yours to start. The exit is the operation's, 0 when it succeeded; `--json` carries the
-    operation's `result` (`left`, `notGivenBack`, `fallbacks`) and its `input.force`, and `dormeto aws operations show
-    <id>` says the same in the `offboard` step's detail.
+    t3a.medium until you change it by hand`, `VM …` on Google Cloud). What the router could not give back,
+    `notGivenBack` in the operation's `result` (on AWS a sentence for each backend left down, saying what its owner puts
+    back), is printed with a `!` and the command exits 1: it is yours to change, as the workload is offboarded and no
+    rerun reaches it. The run ends with the gcp command's sentence, a line for each such workload: `What the router
+    could not give back is yours to change: workload <router>/<workload> is offboarded, and no rerun reaches it.` As
+    there, backends left down with nothing not given back (a Google Cloud workload's) end 0, and so does a forced
+    offboarding of an awake workload, which leaves nothing. `--json` carries the operation's `result` (`left`,
+    `notGivenBack`, `fallbacks`) and its `input.force`, with the same exit, and `dormeto aws operations show <id>` says
+    the same in the `offboard` step's detail.
   - **What it needs.** On AWS a router of 0.46.0 or later: the manager refuses an older one before the operation (`router
     <name> is older than 0.46.0: upgrade it to offboard with force`), or the operation's `offboard` step fails with these
     words when the router's version was not known. And a manager that knows `force`: one of 0.28.0 or earlier would ignore
