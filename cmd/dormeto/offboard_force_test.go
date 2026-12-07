@@ -441,8 +441,13 @@ func TestBothWorkloadsOffboardHaveForce(t *testing.T) {
 	}
 	// What could not be given back ends the aws command as it ends the gcp one: exit 1.
 	out, _, _ := executed(t, build{}, "aws", "workloads", "offboard", "--help")
-	if flat := strings.Join(strings.Fields(out), " "); !strings.Contains(flat, "is printed with a ! and the command exits 1: it is yours to change, as the workload is offboarded and no rerun reaches it") {
+	flat := strings.Join(strings.Fields(out), " ")
+	if !strings.Contains(flat, "is printed with a ! and the command exits 1: it is yours to change, as the workload is offboarded and no rerun reaches it") {
 		t.Errorf("the aws help does not say the exit of what is not given back:\n%s", flat)
+	}
+	// A wake or a nap in flight is an AWS router's refusal: a Google Cloud router offboards with force in any state.
+	if want := "On AWS --force passes no wake or nap in flight: a workload still WAKING or NAPPING is refused, with or without it, until that ends; on Google Cloud the router offboards it with --force in any state, waking or napping too."; !strings.Contains(flat, want) {
+		t.Errorf("the aws help lacks %q:\n%s", want, flat)
 	}
 	// No other command of the manager's starts an offboarding.
 	for _, command := range [][]string{{"aws", "workloads", "exclude"}, {"aws", "routers", "uninstall"}} {
@@ -471,6 +476,7 @@ func TestTheDocsSayTheForcedOffboardingInTheCodesWords(t *testing.T) {
 			"`left down: instance i-0aaa, rds-instance shop-db`", "`! instance i-0aaa is stopped: start it`",
 			"`instance i-0aaa is on t3a.medium, its own is t3.medium: it keeps t3a.medium until you change it by hand`",
 			"router <name> is older than 0.46.0: upgrade it to offboard with force",
+			"On AWS a wake or a nap in flight is refused, with or without it (`cannot offboard <id>: it is WAKING, try again once it is done`); on Google Cloud the router offboards a workload with `--force` in any state, waking or napping too",
 		} {
 			if !strings.Contains(flat, w) {
 				t.Errorf("%s lacks %q", file, w)
@@ -478,6 +484,10 @@ func TestTheDocsSayTheForcedOffboardingInTheCodesWords(t *testing.T) {
 		}
 		// --force goes to no manager whose version is not recognised.
 		if gone := "no release's number is asked"; strings.Contains(flat, gone) {
+			t.Errorf("%s still says %q", file, gone)
+		}
+		// The refusal of a wake or a nap in flight is not said of both clouds.
+		if gone := "A wake or a nap in flight is refused, with or without it"; strings.Contains(flat, gone) {
 			t.Errorf("%s still says %q", file, gone)
 		}
 	}

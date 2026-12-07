@@ -334,11 +334,12 @@ func newWorkloadsOffboard(f *fleetFlags, deps fleetDeps) *cobra.Command {
 			"that is not awake is not woken, the router removes what the onboarding added, and the backends left down, what\n" +
 			"their owner puts back and the instances still on a fallback type are listed (an awake one is offboarded as\n" +
 			"without it). What the router could not give back, or what is to put back, is printed with a ! and the command\n" +
-			"exits 1: it is yours to change, as the workload is offboarded and no rerun reaches it. --force passes no wake or\n" +
-			"nap in flight: a workload still WAKING or NAPPING is refused, with or without it, until that ends. It needs a\n" +
-			"manager later than 0.28.0: its version is read before anything is sent, and --force goes to none whose version\n" +
-			"is not recognised as later (an older one would ignore it and wake the workload); the first workload's operation\n" +
-			"is started alone, and the others are not started if it did not take it. On AWS it needs a router of 0.46.0 or\n" +
+			"exits 1: it is yours to change, as the workload is offboarded and no rerun reaches it. On AWS --force passes no\n" +
+			"wake or nap in flight: a workload still WAKING or NAPPING is refused, with or without it, until that ends; on\n" +
+			"Google Cloud the router offboards it with --force in any state, waking or napping too. It needs a manager later\n" +
+			"than 0.28.0: its version is read before anything is sent, and --force goes to none whose version is not\n" +
+			"recognised as later (an older one would ignore it and wake the workload); the first workload's operation is\n" +
+			"started alone, and the others are not started if it did not take it. On AWS it needs a router of 0.46.0 or\n" +
 			"later, which the manager says. It is always confirmed on a terminal (--yes without one; --dry-run says each\n" +
 			"request and sends nothing). A workload another operation holds is refused with that operation's id, the others\n" +
 			"go on (exit 1). --no-wait only starts them; Ctrl-C and --timeout stop following, the operations go on in the\n" +

@@ -1573,8 +1573,9 @@ dormeto aws workloads exclude prod-eu/w-2 --reason "under migration" --for 14d -
     are then left down.`
   - **What it does.** `force: true` goes in the operation's request (nothing without the flag). A workload the manager
     finds in another state than `AWAKE` is not woken (its `pause` and `wait awake` steps are skipped), the router removes
-    what the onboarding added and leaves the backends as they are, down; one found awake is offboarded as without it. A
-    wake or a nap in flight is refused, with or without it: `cannot offboard <id>: it is WAKING, try again once it is done`.
+    what the onboarding added and leaves the backends as they are, down; one found awake is offboarded as without it. On
+    AWS a wake or a nap in flight is refused, with or without it (`cannot offboard <id>: it is WAKING, try again once it
+    is done`); on Google Cloud the router offboards a workload with `--force` in any state, waking or napping too.
     The question says it: `Offboard 1 workload with --force (one that is not awake is not woken: its backends stay
     down)?`; `--dry-run` says the request with `"force":true`.
   - **What stays down, and what you put back.** Under the workload's line, in the form of the gcp subtree's forced
