@@ -1591,11 +1591,18 @@ dormeto aws workloads exclude prod-eu/w-2 --reason "under migration" --for 14d -
     <name> is older than 0.46.0: upgrade it to offboard with force`), or the operation's `offboard` step fails with these
     words when the router's version was not known. And a manager that knows `force`: one of 0.28.0 or earlier would ignore
     it and run an offboarding that wakes the workload, so the CLI reads the manager's version first (`GET /health`, also
-    under `--dry-run`) and sends nothing to it: `--force needs a manager later than 0.28.0 (this one runs 0.28.0, which
-    would ignore it and wake the workload): nothing sent`, exit 1; nor to one whose version cannot be read. A manager
-    whose version is no release's number is asked, and an operation whose `input` records no `force` is said at once (`the
-    manager did not take --force: operation <id> offboards without it and wakes the workload first; follow it: dormeto
-    aws operations watch <id>`, exit 1).
+    under `--dry-run`) and sends `--force` only to one whose version is recognised as a number later than 0.28.0 (a
+    leading `v` and a `+build` suffix aside; a pre-release counts as its number, so `0.29.0-dev.1` passes and
+    `0.28.0-dev.2` does not). Any other is refused before anything is sent, exit 1, with the value read: `--force needs a
+    manager later than 0.28.0 (this one runs 0.28.0, which would ignore it and wake the workload): nothing sent`, or
+    `--force needs a manager later than 0.28.0 (this one's version reads "missing", which is no version's number, and a
+    manager of 0.28.0 or earlier would ignore it and wake the workload): nothing sent`; so is one whose version cannot
+    be read. For what the version cannot tell, the first workload's operation is started alone: one whose `input` records
+    no `force` is said at once and not followed (`the manager did not take --force: operation <id> offboards without it
+    and wakes the workload first; follow it: dormeto aws operations watch <id>`; an answer that names no operation,
+    `--force is not confirmed: …`), the other workloads are not started (`not started: the manager did not take --force
+    for <router>/<workload>`), the exit is 1, and `--json` keeps that operation in its array. Once an operation took it,
+    the others start `--concurrency` at once.
 - `exclude` excludes each workload's target group (a Google Cloud workload's backend service, a standalone workload's
   resource) from discovery, with a reason: the manager pauses its managed
   workloads (an `exclude` operation). `--reason` is 1 to 246 characters; `--for` is up to 366 days, `--until` within

@@ -135,6 +135,10 @@ type opItem struct {
 	// after, when set, gives the lines said under the line of the operation's end, each ended by a newline ("" for none):
 	// what an offboarding left down, under its success; what to try, under its failure.
 	after func(fleet.Operation) string
+	// taken, when set, checks the operation the manager answered a start with, before anything else is read of it. False
+	// fails the item, after it said why through say: the operation is not followed, and is kept in the results when it has
+	// an id.
+	taken func(op fleet.Operation, say func(error)) bool
 }
 
 // opResult is what became of an item: the operation's record as last read (started), whether it failed (said when it
@@ -239,6 +243,11 @@ func runOperation(ctx context.Context, deps fleetDeps, it opItem, w waitFlags, o
 	}
 	began := deps.now()
 	op, err := it.start(ctx)
+	if err == nil && it.taken != nil {
+		if !it.taken(op, func(why error) { o.say(o.errs, "✗ %s: %s\n", it.label, why) }) {
+			return opResult{op: op, started: op.ID != "", failed: true}
+		}
+	}
 	switch {
 	case err == nil && op.ID == "": // answered 2xx without naming the operation: it cannot be followed
 		return fail("%s", mayHaveStarted(errors.New("the answer names no operation")))

@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -333,12 +334,14 @@ func newWorkloadsOffboard(f *fleetFlags, deps fleetDeps) *cobra.Command {
 			"that is not awake is not woken, the router removes what the onboarding added, and the backends left down, what\n" +
 			"their owner puts back and the instances still on a fallback type are listed (an awake one is offboarded as\n" +
 			"without it). --force passes no wake or nap in flight: a workload still WAKING or NAPPING is refused, with or\n" +
-			"without it, until that ends. It needs a manager later than 0.28.0, whose version is read before anything is\n" +
-			"sent (an older one would ignore it and wake the workload), and on AWS a router of 0.46.0 or later, which the\n" +
-			"manager says. It is always confirmed on a terminal (--yes without one; --dry-run says each request and sends\n" +
-			"nothing). A workload another operation holds is refused with that operation's id, the others go on (exit 1).\n" +
-			"--no-wait only starts them; Ctrl-C and --timeout stop following, the operations go on in the manager:\n" +
-			"`dormeto aws operations watch <id>`. Needs an operator.",
+			"without it, until that ends. It needs a manager later than 0.28.0: its version is read before anything is\n" +
+			"sent, and --force goes to none whose version is not recognised as later (an older one would ignore it and\n" +
+			"wake the workload); the first workload's operation is started alone, and the others are not started if it\n" +
+			"did not take it. On AWS it needs a router of 0.46.0 or later, which the manager says. It is always confirmed\n" +
+			"on a terminal (--yes without one; --dry-run says each request and sends nothing). A workload another\n" +
+			"operation holds is refused with that operation's id, the others go on (exit 1). --no-wait only starts them;\n" +
+			"Ctrl-C and --timeout stop following, the operations go on in the manager: `dormeto aws operations watch <id>`.\n" +
+			"Needs an operator.",
 		SilenceErrors: true,
 		RunE: func(c *cobra.Command, args []string) error {
 			err := wait.check()
@@ -364,20 +367,30 @@ func newWorkloadsOffboard(f *fleetFlags, deps fleetDeps) *cobra.Command {
 				for i, t := range targets {
 					labels[i] = t.String()
 				}
+				var gate *forceGate
+				if force {
+					gate = newForceGate()
+				}
 				items := opItems(api, labels, func(ctx context.Context, i int) (fleet.Operation, error) {
 					body := map[string]any{"type": "offboard", "router": targets[i].Router, "workloadId": targets[i].ID}
-					if force {
-						body["force"] = true
+					if !force {
+						return fleet.StartOperation(ctx, api, body)
 					}
-					op, err := fleet.StartOperation(ctx, api, body)
-					if err == nil && force && op.ID != "" && !op.Forced() {
-						// A manager whose version said nothing: its operation is a plain offboarding.
-						return op, fmt.Errorf("the manager did not take --force: operation %s offboards without it and wakes the workload first; follow it: dormeto aws operations watch %s", op.ID, op.ID)
-					}
-					return op, err
+					body["force"] = true
+					return gate.start(ctx, i, func() (fleet.Operation, error) { return fleet.StartOperation(ctx, api, body) })
 				})
 				for i := range items {
 					items[i].after = func(op fleet.Operation) string { return offboardSaid(op, force) }
+					if force { // said first, then the starts that wait are told
+						items[i].taken = func(op fleet.Operation, say func(error)) bool {
+							why := forceTaken(op)
+							if why != nil {
+								say(why)
+								gate.stop(labels[i])
+							}
+							return why == nil
+						}
+					}
 				}
 				ops, err := runOperations(ctx, c, deps, items, concurrency, wait)
 				return printStarted(c, asJSON, ops, err)
@@ -608,10 +621,17 @@ func forceManagerText(version string) error {
 	return fmt.Errorf("--force needs a manager later than %s (this one runs %s, which would ignore it and wake the workload): nothing sent", forceManagerBefore, version)
 }
 
+// forceUnknownManagerText refuses --force for a manager whose version is not recognised, with the value read.
+func forceUnknownManagerText(version string) error {
+	return fmt.Errorf("--force needs a manager later than %s (this one's version reads %q, which is no version's number, and a manager of %s or earlier would ignore it and wake the workload): nothing sent", forceManagerBefore, version, forceManagerBefore)
+}
+
 // forceNeedsManager refuses a forced offboarding before anything is asked or sent, unless the manager's version (/health)
-// is later than forceManagerBefore: an older manager answers the request as a plain offboarding's, with nothing to read,
-// and wakes the workload. A pre-release counts as its number; a version that is no release's number (a build's own name)
-// goes on, and the operation it starts is checked (Operation.Forced). A version that cannot be read is refused too.
+// is recognised as a number later than forceManagerBefore: an older manager answers the request as a plain offboarding's,
+// with nothing to read, and wakes the workload. A leading v and a +build suffix aside, the version is a release's
+// (1.2.3) or a pre-release's, which counts as its number (0.29.0-dev.1 passes, 0.28.0-dev.2 does not). Every other value
+// (none, "missing", a build's own name) is refused with what was read, and so is a version that cannot be read: the
+// request goes to no manager that may ignore it.
 func forceNeedsManager(ctx context.Context, api *fleet.Client) error {
 	version, err := managerVersion(ctx, api)
 	if err != nil {
@@ -620,10 +640,94 @@ func forceNeedsManager(ctx context.Context, api *fleet.Client) error {
 		}
 		return fmt.Errorf("--force: the manager's version is not read (%v), and a manager of %s or earlier would ignore it and wake the workload: nothing sent", err, forceManagerBefore)
 	}
-	if number, _, _ := strings.Cut(version, "-"); install.IsVersion(version) && install.CompareVersions(number, forceManagerBefore) <= 0 {
+	read, _, _ := strings.Cut(strings.TrimPrefix(version, "v"), "+")
+	if !install.IsVersion(read) {
+		return forceUnknownManagerText(version)
+	}
+	if number, _, _ := strings.Cut(read, "-"); install.CompareVersions(number, forceManagerBefore) <= 0 {
 		return forceManagerText(version)
 	}
 	return nil
+}
+
+// forceTaken checks the operation the manager answered a forced offboarding with, for what its version cannot tell: one
+// whose input records no force is a plain offboarding, which wakes the workload, and an answer that names no operation
+// can be neither checked nor followed.
+func forceTaken(op fleet.Operation) error {
+	switch {
+	case op.ID == "":
+		return errors.New("--force is not confirmed: the manager's answer names no operation, and it may have started an offboarding without it, which wakes the workload: dormeto aws operations list --running")
+	case !op.Forced():
+		return fmt.Errorf("the manager did not take --force: operation %s offboards without it and wakes the workload first; follow it: dormeto aws operations watch %s", op.ID, op.ID)
+	}
+	return nil
+}
+
+// forceGate has the forced offboardings of a run started the first alone, then the others: once the manager answered an
+// operation that did not take force (forceTaken; stop, called once that is said), no other workload's is started. The
+// first to be answered an operation that took it opens the way for the rest, which start --concurrency at once as
+// without it; when the manager refuses the one that goes alone (another operation holds its workload), the next in the
+// targets' order goes alone.
+type forceGate struct {
+	mu      sync.Mutex
+	turn    int           // the index of the start that goes alone, while no operation took force
+	open    bool          // an operation took force: the starts no longer wait
+	refused string        // the workload whose operation did not take it
+	changed chan struct{} // closed, and made again, each time the above change
+}
+
+func newForceGate() *forceGate { return &forceGate{changed: make(chan struct{})} }
+
+// start runs post for the i-th workload once it may. It is not sent (fleet.ErrNotSent) when another workload's
+// operation did not take force, or when ctx ends first.
+func (g *forceGate) start(ctx context.Context, i int, post func() (fleet.Operation, error)) (fleet.Operation, error) {
+	for {
+		g.mu.Lock()
+		refused, may, changed := g.refused, g.open || g.turn == i, g.changed
+		g.mu.Unlock()
+		if refused != "" {
+			return fleet.Operation{}, notStarted{fmt.Errorf("the manager did not take --force for %s", refused)}
+		}
+		if may {
+			break
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return fleet.Operation{}, notStarted{ctx.Err()}
+		}
+	}
+	op, err := post()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	switch {
+	case err != nil: // refused or not sent: the next one goes alone
+		if !g.open && g.turn == i {
+			g.turn = i + 1
+		}
+	case forceTaken(op) != nil: // the others wait until it is said (stop)
+		return op, nil
+	default:
+		g.open = true
+	}
+	g.tell()
+	return op, err
+}
+
+// stop ends the starts that wait or come: label's operation did not take force.
+func (g *forceGate) stop(label string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.refused == "" {
+		g.refused = label
+	}
+	g.tell()
+}
+
+// tell wakes the starts that wait; the lock is held.
+func (g *forceGate) tell() {
+	close(g.changed)
+	g.changed = make(chan struct{})
 }
 
 // offboardSaid is what follows the line of an offboarding's end. Succeeded: what it left as it was, each line under it
