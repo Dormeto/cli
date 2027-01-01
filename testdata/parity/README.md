@@ -1,6 +1,6 @@
 # Shared cases
 
-Manager 0.28.0, router 0.45.0, manager commit `20fb9beb4df8f5a10676c3a1e5f7fb38bc7b6a12`.
+Manager 0.28.0, router 0.45.0, manager commit `c659d80d46cbe8f436a86ff1f88fc341709e99f2`.
 
 Written by the manager's `scripts/parity/export.mjs`: the product's Node functions run over the corpus of
 `scripts/parity/cases/`, each case's input and output as JSON. Do not edit these files: export them again in the
@@ -224,7 +224,7 @@ Go `internal/discover`). `input.function` names the function:
 
 Recorded answers used: `autoscaling.describeAutoScalingGroups`, `cloudwatch.getMetricData`, `ec2.describeInstances`, `ecs.describeServices`, `ecs.listClusters`, `ecs.listServices`, `eks.describeCluster`, `eks.listClusters`, `elbv2.describeListeners`, `elbv2.describeLoadBalancers`, `elbv2.describeRules`, `elbv2.describeTags`, `elbv2.describeTargetGroups`, `elbv2.describeTargetHealth`, `kubernetes.get`, `kubernetes.list`, `kubernetes.of`, `organizations.listAccountsForParent`, `organizations.listOrganizationalUnitsForParent`, `organizations.listRoots`, `organizations.listTagsForResource`, `rds.describeDBClusters`, `rds.describeDBInstances`.
 
-Cases (99):
+Cases (100):
 
 - scanRegion: the region of the router discovery cases: one candidate per application target group, one per rule forwarding to none
 - scanRegion: the idle hours of the last 7 days, for eligible and managed target groups only
@@ -232,6 +232,7 @@ Cases (99):
 - scanRegion: a sleeping managed workload: its application target group, not the waker
 - scanRegion: an empty region
 - scanRegion: a region with a network load balancer only, and clusters none can read
+- scanRegion: CloudWatch failing for the idle share: the region is scanned, its candidates without their idle hours and requests
 - scanRegion: load balancers refused: the region fails
 - scanRegion: IP targets traced to their Kubernetes owner
 - scanRegion: a cluster it cannot read leaves its target groups ineligible, the rest scanned

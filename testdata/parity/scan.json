@@ -1,7 +1,7 @@
 {
   "manager": "0.28.0",
   "router": "0.45.0",
-  "commit": "20fb9beb4df8f5a10676c3a1e5f7fb38bc7b6a12",
+  "commit": "c659d80d46cbe8f436a86ff1f88fc341709e99f2",
   "cases": [
     {
       "name": "scanRegion: the region of the router discovery cases: one candidate per application target group, one per rule forwarding to none",
@@ -5507,6 +5507,1342 @@
             "reason": "the cluster's endpoint is private: Dormeto reaches it through a proxy function in its VPC, set up with the router of 111122223333 eu-west-1: install it"
           }
         ]
+      }
+    },
+    {
+      "name": "scanRegion: CloudWatch failing for the idle share: the region is scanned, its candidates without their idle hours and requests",
+      "input": {
+        "function": "scanRegion",
+        "where": {
+          "account": "111122223333",
+          "region": "eu-west-1"
+        },
+        "now": "2026-10-12T08:00:00.000Z",
+        "ports": ["elbv2", "autoscaling", "ecs", "cloudwatch"],
+        "answers": {
+          "autoscaling.describeAutoScalingGroups": [
+            {
+              "input": {},
+              "output": {
+                "AutoScalingGroups": [
+                  {
+                    "AutoScalingGroupName": "batch-asg",
+                    "AutoScalingGroupARN": "arn:aws:autoscaling:eu-west-1:111122223333:autoScalingGroup:6d4f2c1e-0000-4000-8000-000000000001:autoScalingGroupName/batch-asg",
+                    "TargetGroupARNs": ["arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/batch/1"]
+                  }
+                ]
+              }
+            }
+          ],
+          "cloudwatch.getMetricData": [
+            {
+              "input": {
+                "StartTime": "2026-10-05T08:00:00.000Z",
+                "EndTime": "2026-10-12T08:00:00.000Z",
+                "MetricDataQueries": [
+                  {
+                    "Id": "q0",
+                    "ReturnData": true,
+                    "MetricStat": {
+                      "Metric": {
+                        "Namespace": "AWS/ApplicationELB",
+                        "MetricName": "RequestCount",
+                        "Dimensions": [
+                          {
+                            "Name": "LoadBalancer",
+                            "Value": "app/web/abc"
+                          },
+                          {
+                            "Name": "TargetGroup",
+                            "Value": "targetgroup/demo-app/1"
+                          }
+                        ]
+                      },
+                      "Period": 3600,
+                      "Stat": "Sum"
+                    }
+                  },
+                  {
+                    "Id": "q1",
+                    "ReturnData": true,
+                    "MetricStat": {
+                      "Metric": {
+                        "Namespace": "AWS/ApplicationELB",
+                        "MetricName": "RequestCount",
+                        "Dimensions": [
+                          {
+                            "Name": "LoadBalancer",
+                            "Value": "app/web/abc"
+                          },
+                          {
+                            "Name": "TargetGroup",
+                            "Value": "targetgroup/shop/1"
+                          }
+                        ]
+                      },
+                      "Period": 3600,
+                      "Stat": "Sum"
+                    }
+                  },
+                  {
+                    "Id": "q2",
+                    "ReturnData": true,
+                    "MetricStat": {
+                      "Metric": {
+                        "Namespace": "AWS/ApplicationELB",
+                        "MetricName": "RequestCount",
+                        "Dimensions": [
+                          {
+                            "Name": "LoadBalancer",
+                            "Value": "app/web/abc"
+                          },
+                          {
+                            "Name": "TargetGroup",
+                            "Value": "targetgroup/api/1"
+                          }
+                        ]
+                      },
+                      "Period": 3600,
+                      "Stat": "Sum"
+                    }
+                  },
+                  {
+                    "Id": "q3",
+                    "ReturnData": true,
+                    "MetricStat": {
+                      "Metric": {
+                        "Namespace": "AWS/ApplicationELB",
+                        "MetricName": "RequestCount",
+                        "Dimensions": [
+                          {
+                            "Name": "LoadBalancer",
+                            "Value": "app/web/abc"
+                          },
+                          {
+                            "Name": "TargetGroup",
+                            "Value": "targetgroup/batch/1"
+                          }
+                        ]
+                      },
+                      "Period": 3600,
+                      "Stat": "Sum"
+                    }
+                  },
+                  {
+                    "Id": "q4",
+                    "ReturnData": true,
+                    "MetricStat": {
+                      "Metric": {
+                        "Namespace": "AWS/ApplicationELB",
+                        "MetricName": "RequestCount",
+                        "Dimensions": [
+                          {
+                            "Name": "LoadBalancer",
+                            "Value": "app/web/abc"
+                          },
+                          {
+                            "Name": "TargetGroup",
+                            "Value": "targetgroup/shared/1"
+                          }
+                        ]
+                      },
+                      "Period": 3600,
+                      "Stat": "Sum"
+                    }
+                  }
+                ]
+              },
+              "error": {
+                "name": "ThrottlingException",
+                "message": "Rate exceeded"
+              }
+            }
+          ],
+          "ecs.describeServices": [
+            {
+              "input": {
+                "cluster": "arn:aws:ecs:eu-west-1:111122223333:cluster/main",
+                "services": ["arn:aws:ecs:eu-west-1:111122223333:service/main/api"]
+              },
+              "output": {
+                "services": [
+                  {
+                    "serviceArn": "arn:aws:ecs:eu-west-1:111122223333:service/main/api",
+                    "loadBalancers": [
+                      {
+                        "targetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/api/1"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "ecs.listClusters": [
+            {
+              "input": {},
+              "output": {
+                "clusterArns": ["arn:aws:ecs:eu-west-1:111122223333:cluster/main"]
+              }
+            }
+          ],
+          "ecs.listServices": [
+            {
+              "input": {
+                "cluster": "arn:aws:ecs:eu-west-1:111122223333:cluster/main"
+              },
+              "output": {
+                "serviceArns": ["arn:aws:ecs:eu-west-1:111122223333:service/main/api"]
+              }
+            }
+          ],
+          "elbv2.describeListeners": [
+            {
+              "input": {
+                "LoadBalancerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/web/abc"
+              },
+              "output": {
+                "Listeners": [
+                  {
+                    "ListenerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:listener/app/web/abc/l80",
+                    "Port": 80,
+                    "Protocol": "HTTP"
+                  },
+                  {
+                    "ListenerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:listener/app/web/abc/l443",
+                    "Port": 443,
+                    "Protocol": "HTTPS"
+                  }
+                ]
+              }
+            }
+          ],
+          "elbv2.describeLoadBalancers": [
+            {
+              "input": {},
+              "output": {
+                "LoadBalancers": [
+                  {
+                    "LoadBalancerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/web/abc",
+                    "LoadBalancerName": "web",
+                    "Type": "application"
+                  },
+                  {
+                    "LoadBalancerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/net/nlb/x",
+                    "LoadBalancerName": "nlb",
+                    "Type": "network"
+                  }
+                ]
+              }
+            }
+          ],
+          "elbv2.describeRules": [
+            {
+              "input": {
+                "ListenerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:listener/app/web/abc/l80"
+              },
+              "output": {
+                "Rules": [
+                  {
+                    "RuleArn": "r80",
+                    "Priority": "default",
+                    "IsDefault": true,
+                    "Conditions": [],
+                    "Actions": [
+                      {
+                        "Type": "redirect",
+                        "Order": 1
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "input": {
+                "ListenerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:listener/app/web/abc/l443"
+              },
+              "output": {
+                "Rules": [
+                  {
+                    "RuleArn": "r-demo",
+                    "Priority": "10",
+                    "Conditions": [
+                      {
+                        "Field": "host-header",
+                        "HostHeaderConfig": {
+                          "Values": ["dev.example.com"]
+                        }
+                      }
+                    ],
+                    "Actions": [
+                      {
+                        "Type": "forward",
+                        "Order": 1,
+                        "ForwardConfig": {
+                          "TargetGroups": [
+                            {
+                              "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/demo-app/1",
+                              "Weight": 1
+                            },
+                            {
+                              "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/dmt-dev-demo/1",
+                              "Weight": 0
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "RuleArn": "r-admin",
+                    "Priority": "5",
+                    "Conditions": [
+                      {
+                        "Field": "host-header",
+                        "HostHeaderConfig": {
+                          "Values": ["dev.example.com"]
+                        }
+                      }
+                    ],
+                    "Actions": [
+                      {
+                        "Type": "forward",
+                        "Order": 1,
+                        "ForwardConfig": {
+                          "TargetGroups": [
+                            {
+                              "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/dmt-dev-demo/1",
+                              "Weight": 1
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "RuleArn": "r-shop",
+                    "Priority": "20",
+                    "Conditions": [
+                      {
+                        "Field": "host-header",
+                        "HostHeaderConfig": {
+                          "Values": ["shop.example.com", "www.shop.example.com"]
+                        }
+                      }
+                    ],
+                    "Actions": [
+                      {
+                        "Type": "forward",
+                        "Order": 1,
+                        "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/shop/1"
+                      }
+                    ]
+                  },
+                  {
+                    "RuleArn": "r-api",
+                    "Priority": "30",
+                    "Conditions": [
+                      {
+                        "Field": "path-pattern",
+                        "PathPatternConfig": {
+                          "Values": ["/api/*"]
+                        }
+                      }
+                    ],
+                    "Actions": [
+                      {
+                        "Type": "forward",
+                        "Order": 1,
+                        "ForwardConfig": {
+                          "TargetGroups": [
+                            {
+                              "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/api/1",
+                              "Weight": 1
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "RuleArn": "r-batch",
+                    "Priority": "40",
+                    "Conditions": [
+                      {
+                        "Field": "host-header",
+                        "Values": ["batch.example.com"]
+                      }
+                    ],
+                    "Actions": [
+                      {
+                        "Type": "forward",
+                        "Order": 1,
+                        "ForwardConfig": {
+                          "TargetGroups": [
+                            {
+                              "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/batch/1",
+                              "Weight": 1
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "NextMarker": "5"
+              }
+            },
+            {
+              "input": {
+                "Marker": "5",
+                "ListenerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:listener/app/web/abc/l443"
+              },
+              "output": {
+                "Rules": [
+                  {
+                    "RuleArn": "r-canary",
+                    "Priority": "50",
+                    "Conditions": [
+                      {
+                        "Field": "host-header",
+                        "HostHeaderConfig": {
+                          "Values": ["canary.example.com"]
+                        }
+                      }
+                    ],
+                    "Actions": [
+                      {
+                        "Type": "forward",
+                        "Order": 1,
+                        "ForwardConfig": {
+                          "TargetGroups": [
+                            {
+                              "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/shop/1",
+                              "Weight": 0
+                            },
+                            {
+                              "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/green/1",
+                              "Weight": 1
+                            },
+                            {
+                              "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/blue/1",
+                              "Weight": 1
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "RuleArn": "r-fn",
+                    "Priority": "60",
+                    "Conditions": [
+                      {
+                        "Field": "host-header",
+                        "HostHeaderConfig": {
+                          "Values": ["fn.example.com"]
+                        }
+                      }
+                    ],
+                    "Actions": [
+                      {
+                        "Type": "forward",
+                        "Order": 1,
+                        "ForwardConfig": {
+                          "TargetGroups": [
+                            {
+                              "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/fn/1",
+                              "Weight": 1
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "RuleArn": "r-shared-1",
+                    "Priority": "70",
+                    "Conditions": [
+                      {
+                        "Field": "host-header",
+                        "HostHeaderConfig": {
+                          "Values": ["a.example.com"]
+                        }
+                      }
+                    ],
+                    "Actions": [
+                      {
+                        "Type": "forward",
+                        "Order": 1,
+                        "ForwardConfig": {
+                          "TargetGroups": [
+                            {
+                              "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/shared/1",
+                              "Weight": 1
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "RuleArn": "r-shared-2",
+                    "Priority": "71",
+                    "Conditions": [
+                      {
+                        "Field": "host-header",
+                        "HostHeaderConfig": {
+                          "Values": ["b.example.com"]
+                        }
+                      }
+                    ],
+                    "Actions": [
+                      {
+                        "Type": "forward",
+                        "Order": 1,
+                        "ForwardConfig": {
+                          "TargetGroups": [
+                            {
+                              "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/shared/1",
+                              "Weight": 1
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "RuleArn": "r-orphan",
+                    "Priority": "80",
+                    "Conditions": [
+                      {
+                        "Field": "host-header",
+                        "HostHeaderConfig": {
+                          "Values": ["orphan.example.com"]
+                        }
+                      }
+                    ],
+                    "Actions": [
+                      {
+                        "Type": "forward",
+                        "Order": 1,
+                        "ForwardConfig": {
+                          "TargetGroups": [
+                            {
+                              "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/orphan/1",
+                              "Weight": 1
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "NextMarker": "10"
+              }
+            },
+            {
+              "input": {
+                "Marker": "10",
+                "ListenerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:listener/app/web/abc/l443"
+              },
+              "output": {
+                "Rules": [
+                  {
+                    "RuleArn": "r-empty",
+                    "Priority": "90",
+                    "Conditions": [
+                      {
+                        "Field": "host-header",
+                        "HostHeaderConfig": {
+                          "Values": ["empty.example.com"]
+                        }
+                      }
+                    ],
+                    "Actions": [
+                      {
+                        "Type": "forward",
+                        "Order": 1,
+                        "ForwardConfig": {
+                          "TargetGroups": [
+                            {
+                              "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/empty/1",
+                              "Weight": 1
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "RuleArn": "r-fixed",
+                    "Priority": "95",
+                    "Conditions": [
+                      {
+                        "Field": "host-header",
+                        "HostHeaderConfig": {
+                          "Values": ["down.example.com"]
+                        }
+                      }
+                    ],
+                    "Actions": [
+                      {
+                        "Type": "fixed-response",
+                        "Order": 1
+                      }
+                    ]
+                  },
+                  {
+                    "RuleArn": "r-default",
+                    "Priority": "default",
+                    "IsDefault": true,
+                    "Conditions": [],
+                    "Actions": [
+                      {
+                        "Type": "fixed-response",
+                        "Order": 1
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "elbv2.describeTags": [
+            {
+              "input": {
+                "ResourceArns": ["arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/web/abc", "r80", "r-demo", "r-admin", "r-shop", "r-api", "r-batch", "r-canary", "r-fn", "r-shared-1", "r-shared-2", "r-orphan", "r-empty", "r-fixed", "r-default", "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/demo-app/1", "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/dmt-dev-demo/1", "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/shop/1", "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/api/1", "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/batch/1"]
+              },
+              "output": {
+                "TagDescriptions": [
+                  {
+                    "ResourceArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/web/abc",
+                    "Tags": [
+                      {
+                        "Key": "env",
+                        "Value": "dev"
+                      },
+                      {
+                        "Key": "team",
+                        "Value": "web"
+                      }
+                    ]
+                  },
+                  {
+                    "ResourceArn": "r80",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "r-demo",
+                    "Tags": [
+                      {
+                        "Key": "dormeto:workload",
+                        "Value": "demo"
+                      }
+                    ]
+                  },
+                  {
+                    "ResourceArn": "r-admin",
+                    "Tags": [
+                      {
+                        "Key": "dormeto:workload",
+                        "Value": "demo"
+                      },
+                      {
+                        "Key": "dormeto:role",
+                        "Value": "admin"
+                      }
+                    ]
+                  },
+                  {
+                    "ResourceArn": "r-shop",
+                    "Tags": [
+                      {
+                        "Key": "env",
+                        "Value": "preview"
+                      }
+                    ]
+                  },
+                  {
+                    "ResourceArn": "r-api",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "r-batch",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "r-canary",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "r-fn",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "r-shared-1",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "r-shared-2",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "r-orphan",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "r-empty",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "r-fixed",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "r-default",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/demo-app/1",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/dmt-dev-demo/1",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/shop/1",
+                    "Tags": [
+                      {
+                        "Key": "team",
+                        "Value": "shop"
+                      }
+                    ]
+                  },
+                  {
+                    "ResourceArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/api/1",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/batch/1",
+                    "Tags": []
+                  }
+                ]
+              }
+            },
+            {
+              "input": {
+                "ResourceArns": ["arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/green/1", "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/blue/1", "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/fn/1", "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/shared/1", "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/orphan/1", "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/empty/1"]
+              },
+              "output": {
+                "TagDescriptions": [
+                  {
+                    "ResourceArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/green/1",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/blue/1",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/fn/1",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/shared/1",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/orphan/1",
+                    "Tags": []
+                  },
+                  {
+                    "ResourceArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/empty/1",
+                    "Tags": []
+                  }
+                ]
+              }
+            }
+          ],
+          "elbv2.describeTargetGroups": [
+            {
+              "input": {},
+              "output": {
+                "TargetGroups": [
+                  {
+                    "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/shop/1",
+                    "TargetGroupName": "shop",
+                    "TargetType": "instance"
+                  },
+                  {
+                    "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/api/1",
+                    "TargetGroupName": "api",
+                    "TargetType": "ip"
+                  },
+                  {
+                    "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/batch/1",
+                    "TargetGroupName": "batch",
+                    "TargetType": "instance"
+                  },
+                  {
+                    "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/fn/1",
+                    "TargetGroupName": "fn",
+                    "TargetType": "lambda"
+                  },
+                  {
+                    "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/shared/1",
+                    "TargetGroupName": "shared",
+                    "TargetType": "instance"
+                  }
+                ],
+                "NextMarker": "5"
+              }
+            },
+            {
+              "input": {
+                "Marker": "5"
+              },
+              "output": {
+                "TargetGroups": [
+                  {
+                    "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/orphan/1",
+                    "TargetGroupName": "orphan",
+                    "TargetType": "ip"
+                  },
+                  {
+                    "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/empty/1",
+                    "TargetGroupName": "empty",
+                    "TargetType": "instance"
+                  },
+                  {
+                    "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/demo-app/1",
+                    "TargetGroupName": "demo-app",
+                    "TargetType": "instance"
+                  },
+                  {
+                    "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/dmt-dev-demo/1",
+                    "TargetGroupName": "dmt-dev-demo",
+                    "TargetType": "lambda"
+                  },
+                  {
+                    "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/green/1",
+                    "TargetGroupName": "green",
+                    "TargetType": "instance"
+                  }
+                ],
+                "NextMarker": "10"
+              }
+            },
+            {
+              "input": {
+                "Marker": "10"
+              },
+              "output": {
+                "TargetGroups": [
+                  {
+                    "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/blue/1",
+                    "TargetGroupName": "blue",
+                    "TargetType": "instance"
+                  }
+                ]
+              }
+            }
+          ],
+          "elbv2.describeTargetHealth": [
+            {
+              "input": {
+                "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/demo-app/1"
+              },
+              "output": {
+                "TargetHealthDescriptions": [
+                  {
+                    "Target": {
+                      "Id": "i-demo"
+                    },
+                    "TargetHealth": {
+                      "State": "healthy"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "input": {
+                "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/shop/1"
+              },
+              "output": {
+                "TargetHealthDescriptions": [
+                  {
+                    "Target": {
+                      "Id": "i-shop"
+                    },
+                    "TargetHealth": {
+                      "State": "healthy"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "input": {
+                "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/shared/1"
+              },
+              "output": {
+                "TargetHealthDescriptions": [
+                  {
+                    "Target": {
+                      "Id": "i-s"
+                    },
+                    "TargetHealth": {
+                      "State": "healthy"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "input": {
+                "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/orphan/1"
+              },
+              "output": {
+                "TargetHealthDescriptions": [
+                  {
+                    "Target": {
+                      "Id": "10.0.9.9"
+                    },
+                    "TargetHealth": {
+                      "State": "healthy"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "input": {
+                "TargetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/empty/1"
+              },
+              "output": {
+                "TargetHealthDescriptions": []
+              }
+            }
+          ]
+        }
+      },
+      "output": {
+        "rules": [
+          {
+            "id": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/demo-app/1",
+            "account": "111122223333",
+            "region": "eu-west-1",
+            "loadBalancer": "web",
+            "loadBalancerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/web/abc",
+            "listener": "HTTPS:443",
+            "priority": "10",
+            "conditions": "host dev.example.com",
+            "hosts": ["dev.example.com"],
+            "targetGroup": "demo-app",
+            "targetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/demo-app/1",
+            "backend": {
+              "kind": "instance",
+              "id": "i-demo",
+              "arn": "arn:aws:ec2:eu-west-1:111122223333:instance/i-demo"
+            },
+            "tags": {
+              "env": ["dev"],
+              "team": ["web"],
+              "dormeto:workload": ["demo"]
+            },
+            "rules": [
+              {
+                "id": "r-demo",
+                "listener": "HTTPS:443",
+                "priority": "10",
+                "conditions": "host dev.example.com",
+                "hosts": ["dev.example.com"],
+                "managed": true
+              }
+            ],
+            "eligibility": "managed",
+            "idleHours7d": null,
+            "requests7d": null,
+            "workloadId": "demo"
+          },
+          {
+            "id": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/shop/1",
+            "account": "111122223333",
+            "region": "eu-west-1",
+            "loadBalancer": "web",
+            "loadBalancerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/web/abc",
+            "listener": "HTTPS:443",
+            "priority": "20",
+            "conditions": "host shop.example.com | www.shop.example.com",
+            "hosts": ["shop.example.com", "www.shop.example.com"],
+            "targetGroup": "shop",
+            "targetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/shop/1",
+            "backend": {
+              "kind": "instance",
+              "id": "i-shop",
+              "arn": "arn:aws:ec2:eu-west-1:111122223333:instance/i-shop"
+            },
+            "tags": {
+              "env": ["dev", "preview"],
+              "team": ["web", "shop"]
+            },
+            "rules": [
+              {
+                "id": "r-shop",
+                "listener": "HTTPS:443",
+                "priority": "20",
+                "conditions": "host shop.example.com | www.shop.example.com",
+                "hosts": ["shop.example.com", "www.shop.example.com"],
+                "managed": false
+              }
+            ],
+            "eligibility": "eligible",
+            "idleHours7d": null,
+            "requests7d": null
+          },
+          {
+            "id": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/api/1",
+            "account": "111122223333",
+            "region": "eu-west-1",
+            "loadBalancer": "web",
+            "loadBalancerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/web/abc",
+            "listener": "HTTPS:443",
+            "priority": "30",
+            "conditions": "path /api/*",
+            "hosts": [],
+            "targetGroup": "api",
+            "targetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/api/1",
+            "backend": {
+              "kind": "ecs",
+              "id": "arn:aws:ecs:eu-west-1:111122223333:service/main/api",
+              "arn": "arn:aws:ecs:eu-west-1:111122223333:service/main/api"
+            },
+            "tags": {
+              "env": ["dev"],
+              "team": ["web"]
+            },
+            "rules": [
+              {
+                "id": "r-api",
+                "listener": "HTTPS:443",
+                "priority": "30",
+                "conditions": "path /api/*",
+                "hosts": [],
+                "managed": false
+              }
+            ],
+            "eligibility": "eligible",
+            "idleHours7d": null,
+            "requests7d": null
+          },
+          {
+            "id": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/batch/1",
+            "account": "111122223333",
+            "region": "eu-west-1",
+            "loadBalancer": "web",
+            "loadBalancerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/web/abc",
+            "listener": "HTTPS:443",
+            "priority": "40",
+            "conditions": "host batch.example.com",
+            "hosts": ["batch.example.com"],
+            "targetGroup": "batch",
+            "targetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/batch/1",
+            "backend": {
+              "kind": "asg",
+              "id": "batch-asg",
+              "arn": "arn:aws:autoscaling:eu-west-1:111122223333:autoScalingGroup:6d4f2c1e-0000-4000-8000-000000000001:autoScalingGroupName/batch-asg"
+            },
+            "tags": {
+              "env": ["dev"],
+              "team": ["web"]
+            },
+            "rules": [
+              {
+                "id": "r-batch",
+                "listener": "HTTPS:443",
+                "priority": "40",
+                "conditions": "host batch.example.com",
+                "hosts": ["batch.example.com"],
+                "managed": false
+              }
+            ],
+            "eligibility": "eligible",
+            "idleHours7d": null,
+            "requests7d": null
+          },
+          {
+            "id": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/shared/1",
+            "account": "111122223333",
+            "region": "eu-west-1",
+            "loadBalancer": "web",
+            "loadBalancerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/web/abc",
+            "listener": "HTTPS:443",
+            "priority": "70",
+            "conditions": "host a.example.com (+1 rules)",
+            "hosts": ["a.example.com", "b.example.com"],
+            "targetGroup": "shared",
+            "targetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/shared/1",
+            "backend": {
+              "kind": "instance",
+              "id": "i-s",
+              "arn": "arn:aws:ec2:eu-west-1:111122223333:instance/i-s"
+            },
+            "tags": {
+              "env": ["dev"],
+              "team": ["web"]
+            },
+            "rules": [
+              {
+                "id": "r-shared-1",
+                "listener": "HTTPS:443",
+                "priority": "70",
+                "conditions": "host a.example.com",
+                "hosts": ["a.example.com"],
+                "managed": false
+              },
+              {
+                "id": "r-shared-2",
+                "listener": "HTTPS:443",
+                "priority": "71",
+                "conditions": "host b.example.com",
+                "hosts": ["b.example.com"],
+                "managed": false
+              }
+            ],
+            "eligibility": "eligible",
+            "idleHours7d": null,
+            "requests7d": null
+          },
+          {
+            "id": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/orphan/1",
+            "account": "111122223333",
+            "region": "eu-west-1",
+            "loadBalancer": "web",
+            "loadBalancerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/web/abc",
+            "listener": "HTTPS:443",
+            "priority": "80",
+            "conditions": "host orphan.example.com",
+            "hosts": ["orphan.example.com"],
+            "targetGroup": "orphan",
+            "targetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/orphan/1",
+            "backend": null,
+            "tags": {
+              "env": ["dev"],
+              "team": ["web"]
+            },
+            "rules": [
+              {
+                "id": "r-orphan",
+                "listener": "HTTPS:443",
+                "priority": "80",
+                "conditions": "host orphan.example.com",
+                "hosts": ["orphan.example.com"],
+                "managed": false
+              }
+            ],
+            "eligibility": "ineligible",
+            "idleHours7d": null,
+            "requests7d": null,
+            "reason": "IP targets without an ECS service"
+          },
+          {
+            "id": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/empty/1",
+            "account": "111122223333",
+            "region": "eu-west-1",
+            "loadBalancer": "web",
+            "loadBalancerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/web/abc",
+            "listener": "HTTPS:443",
+            "priority": "90",
+            "conditions": "host empty.example.com",
+            "hosts": ["empty.example.com"],
+            "targetGroup": "empty",
+            "targetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/empty/1",
+            "backend": null,
+            "tags": {
+              "env": ["dev"],
+              "team": ["web"]
+            },
+            "rules": [
+              {
+                "id": "r-empty",
+                "listener": "HTTPS:443",
+                "priority": "90",
+                "conditions": "host empty.example.com",
+                "hosts": ["empty.example.com"],
+                "managed": false
+              }
+            ],
+            "eligibility": "ineligible",
+            "idleHours7d": null,
+            "requests7d": null,
+            "reason": "no backend: no registered target, Auto Scaling group or ECS service"
+          },
+          {
+            "id": "r80",
+            "account": "111122223333",
+            "region": "eu-west-1",
+            "loadBalancer": "web",
+            "loadBalancerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/web/abc",
+            "listener": "HTTP:80",
+            "priority": "default",
+            "conditions": "default",
+            "hosts": [],
+            "targetGroup": null,
+            "targetGroupArn": null,
+            "backend": null,
+            "tags": {
+              "env": ["dev"],
+              "team": ["web"]
+            },
+            "rules": [
+              {
+                "id": "r80",
+                "listener": "HTTP:80",
+                "priority": "default",
+                "conditions": "default",
+                "hosts": [],
+                "managed": false
+              }
+            ],
+            "eligibility": "ineligible",
+            "reason": "redirect action",
+            "idleHours7d": null,
+            "requests7d": null
+          },
+          {
+            "id": "r-canary",
+            "account": "111122223333",
+            "region": "eu-west-1",
+            "loadBalancer": "web",
+            "loadBalancerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/web/abc",
+            "listener": "HTTPS:443",
+            "priority": "50",
+            "conditions": "host canary.example.com",
+            "hosts": ["canary.example.com"],
+            "targetGroup": null,
+            "targetGroupArn": null,
+            "backend": null,
+            "tags": {
+              "env": ["dev"],
+              "team": ["web"]
+            },
+            "rules": [
+              {
+                "id": "r-canary",
+                "listener": "HTTPS:443",
+                "priority": "50",
+                "conditions": "host canary.example.com",
+                "hosts": ["canary.example.com"],
+                "managed": false
+              }
+            ],
+            "eligibility": "ineligible",
+            "reason": "weighted forward to several target groups",
+            "idleHours7d": null,
+            "requests7d": null
+          },
+          {
+            "id": "r-fn",
+            "account": "111122223333",
+            "region": "eu-west-1",
+            "loadBalancer": "web",
+            "loadBalancerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/web/abc",
+            "listener": "HTTPS:443",
+            "priority": "60",
+            "conditions": "host fn.example.com",
+            "hosts": ["fn.example.com"],
+            "targetGroup": "fn",
+            "targetGroupArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:targetgroup/fn/1",
+            "backend": null,
+            "tags": {
+              "env": ["dev"],
+              "team": ["web"]
+            },
+            "rules": [
+              {
+                "id": "r-fn",
+                "listener": "HTTPS:443",
+                "priority": "60",
+                "conditions": "host fn.example.com",
+                "hosts": ["fn.example.com"],
+                "managed": false
+              }
+            ],
+            "eligibility": "ineligible",
+            "reason": "Lambda target group",
+            "idleHours7d": null,
+            "requests7d": null
+          },
+          {
+            "id": "r-fixed",
+            "account": "111122223333",
+            "region": "eu-west-1",
+            "loadBalancer": "web",
+            "loadBalancerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/web/abc",
+            "listener": "HTTPS:443",
+            "priority": "95",
+            "conditions": "host down.example.com",
+            "hosts": ["down.example.com"],
+            "targetGroup": null,
+            "targetGroupArn": null,
+            "backend": null,
+            "tags": {
+              "env": ["dev"],
+              "team": ["web"]
+            },
+            "rules": [
+              {
+                "id": "r-fixed",
+                "listener": "HTTPS:443",
+                "priority": "95",
+                "conditions": "host down.example.com",
+                "hosts": ["down.example.com"],
+                "managed": false
+              }
+            ],
+            "eligibility": "ineligible",
+            "reason": "fixed response",
+            "idleHours7d": null,
+            "requests7d": null
+          },
+          {
+            "id": "r-default",
+            "account": "111122223333",
+            "region": "eu-west-1",
+            "loadBalancer": "web",
+            "loadBalancerArn": "arn:aws:elasticloadbalancing:eu-west-1:111122223333:loadbalancer/app/web/abc",
+            "listener": "HTTPS:443",
+            "priority": "default",
+            "conditions": "default",
+            "hosts": [],
+            "targetGroup": null,
+            "targetGroupArn": null,
+            "backend": null,
+            "tags": {
+              "env": ["dev"],
+              "team": ["web"]
+            },
+            "rules": [
+              {
+                "id": "r-default",
+                "listener": "HTTPS:443",
+                "priority": "default",
+                "conditions": "default",
+                "hosts": [],
+                "managed": false
+              }
+            ],
+            "eligibility": "ineligible",
+            "reason": "fixed response",
+            "idleHours7d": null,
+            "requests7d": null
+          }
+        ],
+        "clusters": []
       }
     },
     {

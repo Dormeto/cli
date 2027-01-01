@@ -199,8 +199,8 @@ func TestSharedCasesOfScanRegion(t *testing.T) {
 			parity.Equal(t, c.Output, b)
 		})
 	}
-	if ran != 20 {
-		t.Fatalf("ran %d scanRegion cases, the corpus has 20", ran)
+	if ran != 21 {
+		t.Fatalf("ran %d scanRegion cases, the corpus has 21", ran)
 	}
 }
 
@@ -220,14 +220,19 @@ func (c noStandaloneIdle) GetMetricData(ctx context.Context, in GetMetricDataInp
 // Without the standalone idle share (the estimate's scan, which reads the signals over its own days): the shared case's
 // candidates all the same, their idleHours7d null, and no read of it.
 func TestTheStandaloneScanWithoutItsIdleShareReadsNoneAndGivesTheSameCandidates(t *testing.T) {
-	c := parity.Load(t, "scan").Cases[95]
+	cases := parity.Load(t, "scan").Cases
+	at := slices.IndexFunc(cases, func(c parity.Case) bool { return strings.HasPrefix(c.Name, "scanRegion: standalone: each kind") })
+	if at < 0 {
+		t.Fatal("no shared case of the standalone scan of each kind")
+	}
+	c := cases[at]
 	var in struct {
 		Where   Where           `json:"where"`
 		Now     time.Time       `json:"now"`
 		Ports   []string        `json:"ports"`
 		Answers json.RawMessage `json:"answers"`
 	}
-	if err := json.Unmarshal(c.Input, &in); err != nil || !strings.HasPrefix(c.Name, "scanRegion: standalone: each kind") {
+	if err := json.Unmarshal(c.Input, &in); err != nil {
 		t.Fatalf("%s: %v", c.Name, err)
 	}
 	ports := recordedScanPorts(t, in.Ports, in.Answers, "")
