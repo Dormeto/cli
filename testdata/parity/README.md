@@ -1,6 +1,6 @@
 # Shared cases
 
-Manager 0.28.0, router 0.45.0, manager commit `c659d80d46cbe8f436a86ff1f88fc341709e99f2`.
+Manager 0.29.0, router 0.46.0, manager commit `bcd2b141fbb0cd5ab461899ced48eaee6335ca38`.
 
 Written by the manager's `scripts/parity/export.mjs`: the product's Node functions run over the corpus of
 `scripts/parity/cases/`, each case's input and output as JSON. Do not edit these files: export them again in the

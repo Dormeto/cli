@@ -1,7 +1,7 @@
 {
-  "manager": "0.28.0",
-  "router": "0.45.0",
-  "commit": "c659d80d46cbe8f436a86ff1f88fc341709e99f2",
+  "manager": "0.29.0",
+  "router": "0.46.0",
+  "commit": "bcd2b141fbb0cd5ab461899ced48eaee6335ca38",
   "cases": [
     {
       "name": "describeStopped: EC2 instances by type and OS; an Auto Scaling group at its desired capacity by the types of its instances",
