@@ -592,7 +592,7 @@ var sharedOnboardHelp = map[string]string{
 	"wake-mode":            "what wakes the workload: any request that passes the filters, or browser (default: the levels', any built in; behind Google Cloud's global load balancer the waiting page wakes by browser alone)",
 	"wake-timeout-seconds": fmt.Sprintf("how long a wake may take, 60 to 3600 seconds, %d to %d on Google Cloud (default: the levels')", gcponboard.MinWakeTimeout, gcponboard.MaxWakeTimeout),
 	"hibernate":            "hibernate at a nap: true or false (AWS: the instances launched with hibernation; Google Cloud: the VMs that can be suspended; default: inherit)",
-	"fallback-type":        "a fallback instance type such as t3a.medium (AWS) or machine type such as e2-medium (Google Cloud: for the VMs of unmanaged instance groups and zonal network endpoint groups; a wake out of capacity runs them on it) (repeatable, at most 5)",
+	"fallback-type":        "a fallback instance type such as t3a.medium (AWS) or machine type such as e2-medium (Google Cloud: for a standalone VM and the VMs of unmanaged instance groups and zonal network endpoint groups; a wake out of capacity runs them on it) (repeatable, at most 5)",
 	"database":             "a companion RDS instance identifier, or cluster:<identifier> (AWS); a Cloud SQL instance name (Google Cloud: tagged as you, down after the application, up before it) (repeatable)",
 }
 

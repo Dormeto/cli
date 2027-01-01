@@ -2584,9 +2584,9 @@ each VM starts on its own type, and on a capacity error the router sets the next
 starts it again. A suspended VM only resumes, as Google changes no type while a VM is suspended. The next stop gives each VM its own
 type back.
 
-- **Only for VMs of unmanaged instance groups and zonal network endpoint groups.** A managed group is refused,
+- **Only for a standalone VM and the VMs of unmanaged instance groups and zonal network endpoint groups.** A managed group is refused,
   `fallback machine types are for VMs of unmanaged instance groups: a managed group's machine type is its template's`, and so
-  are the pods of a GKE workload. A list turns hibernation off unless the workload says `true`.
+  are the pods of a GKE workload, a standalone managed group and a standalone Cloud SQL instance. A list turns hibernation off unless the workload says `true`.
 - **The onboarding checks each type** against each VM: at most 5, none of them the VM's own, each in the VM's zone, with no GPU
   and no local SSD, and of the VM's series or between first and second generation series (N1, F1, G1, N2, N2D, E2, C2, C2D, M1, M2, T2D): any
   other is refused with Google's rule.
