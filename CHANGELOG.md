@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.20.0
 
 `dormeto gcp routers install` installs router 0.47.0 by default, which reads the visitor's address behind Amazon CloudFront for its rules on an address, its IP lists and its logs, and accepts `--version 0.47.0`: CLI 0.19.0 stops at router 0.46.0 (`router 0.47.0 needs a newer CLI`), and every run of it on a router the manager has upgraded to 0.47.0 stops too (`router 0.47.0 is newer than this CLI knows`). The access it writes is unchanged. Its shared cases are manager 0.30.0's.
 
