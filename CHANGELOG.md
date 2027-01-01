@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.19.0
 
 `dormeto aws workloads offboard --force` is new: an offboarding through the manager takes Google Cloud's rule, `dormeto gcp workloads offboard --force`'s. Without it nothing changes: the workload is woken first, and one whose wake does not come fails at its wait (`offboard failed at wait awake: still FAILED after the wake timeout; fix that and try again, or offboard with force, which leaves its backends down`), after which the command now adds the gcp subtree's sentence, `Offboard it anyway with --force: its backends are then left down.` (`dormeto aws workloads offboard prod-eu/w-1 --force --yes`).
 - **The request:** `force: true` in `POST /operations` (the field is absent without the flag), for AWS and Google Cloud workloads alike. A workload that is not awake is then not woken: its `pause` and `wait awake` steps are skipped, the router removes what the onboarding added and leaves its backends down; one found awake is offboarded as without it. On AWS a wake or a nap in flight is refused, with or without it (`cannot offboard <id>: it is WAKING, try again once it is done`); on Google Cloud the router offboards a workload with `--force` in any state, waking or napping too. Each failure of the operation is printed as before, `✗ <router>/<workload>: offboard failed at <step>: <the manager's words> (operation <id>)`.
